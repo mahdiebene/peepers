@@ -94,6 +94,8 @@ export function renderDashboardHtml(): string {
     html, body {
       margin: 0;
       padding: 0;
+      max-width: 100%;
+      overflow-x: clip;
       background: var(--surface-bg);
       color: var(--ink-primary);
       font-family: var(--font-sans);
@@ -335,8 +337,9 @@ export function renderDashboardHtml(): string {
       align-items: center;
       gap: 8px;
       flex: 1;
+      flex-wrap: wrap;
       max-width: 600px;
-      min-width: 280px;
+      min-width: 0;
     }
 
     /* Borderless Smooth Inputs & Selects */
@@ -831,6 +834,7 @@ export function renderDashboardHtml(): string {
       letter-spacing: -0.04em;
       line-height: 1.15;
       color: var(--ink-primary);
+      overflow-wrap: anywhere;
     }
     .dossier-meta {
       margin-top: 8px;
@@ -1058,19 +1062,31 @@ export function renderDashboardHtml(): string {
     }
 
     .step-bar-seg {
-      height: 5px;
+      height: 32px;
       flex: 1;
-      border-radius: 9999px;
-      background: var(--fill);
+      background: transparent;
       border: none;
       padding: 0;
       cursor: pointer;
-      transition: background-color 0.18s ease;
+      display: flex;
+      align-items: center;
     }
-    .step-bar-seg.done, .step-bar-seg.active {
+    .step-bar-seg::after {
+      content: "";
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: var(--fill);
+      transition: background-color 0.18s ease, opacity 0.18s ease;
+    }
+    .step-bar-seg.done::after {
       background: var(--btn-primary-bg);
+      opacity: 0.45;
     }
-    .step-bar-seg.done { opacity: 0.45; }
+    .step-bar-seg.active::after {
+      background: var(--btn-primary-bg);
+      opacity: 1;
+    }
 
     .wizard-step-count {
       font-family: var(--font-mono);
@@ -1189,9 +1205,16 @@ export function renderDashboardHtml(): string {
       align-items: center;
       gap: 8px;
       margin-top: 14px;
+      width: 100%;
+      min-width: 0;
     }
     .inline-add .field-input {
       flex: 1;
+      min-width: 0;
+      width: 100%;
+    }
+    .inline-add .btn {
+      flex-shrink: 0;
     }
 
     .wizard-input-lg {
@@ -1590,7 +1613,8 @@ export function renderDashboardHtml(): string {
       .shell {
         height: auto;
         min-height: 100vh;
-        overflow: visible;
+        overflow-x: clip;
+        overflow-y: visible;
       }
       .workbench {
         grid-template-columns: 1fr;
@@ -1601,23 +1625,65 @@ export function renderDashboardHtml(): string {
         border-bottom: 1px solid var(--hairline);
         overflow: visible;
       }
-      .ledger-list, .dossier-pane {
+      .workbench:not(.is-empty) .ledger-list {
+        max-height: 280px;
+        overflow-y: auto;
+      }
+      .dossier-pane {
         max-height: none;
         overflow: visible;
+        padding: 20px 18px 36px;
+        min-width: 0;
       }
-      .dossier-pane { padding: 22px 20px 36px; }
     }
 
     @media (max-width: 640px) {
-      .topbar, .ribbon { padding: 12px 16px; }
+      .topbar { padding: 10px 14px; gap: 10px; }
+      .brand-wordmark { font-size: 20px; }
+      .topbar-actions { width: 100%; gap: 6px; }
+      .topbar-actions .btn, .topbar-actions summary.btn {
+        padding: 7px 11px;
+        font-size: 13px;
+      }
+      .export-popover { max-width: calc(100vw - 24px); }
+      #clearMenu .export-popover { left: 0; right: auto; }
+      .ribbon { padding: 12px 14px; gap: 12px; }
+      .metrics-strip { gap: 12px 16px; width: 100%; }
+      .metric-num { font-size: 17px; }
+      .metric-label { font-size: 14px; }
+      .quick-audit { width: 100%; min-width: 0; gap: 8px; }
+      .quick-audit .field-input { flex: 1 1 100%; min-width: 0; width: 100%; }
+      .quick-audit .cselect { flex: 1 1 0; min-width: 0; }
+      .quick-audit .cselect-trigger { width: 100%; padding: 9px 14px; font-size: 14px; }
+      .quick-audit .cselect-menu { left: 0; right: auto; min-width: 200px; max-width: calc(100vw - 28px); }
+      .quick-audit #auditSubmitBtn { flex: 0 0 auto; padding: 9px 18px; font-size: 14.5px; }
+      .demo-bar { padding: 10px 14px; gap: 10px; }
       .empty-heading { font-size: 30px; }
       .choice-grid { grid-template-columns: 1fr; }
-      .modal-sheet { padding: 22px 20px; }
-      .wizard-question { font-size: 24px; }
+      .modal-backdrop { padding: 12px; }
+      .modal-sheet {
+        padding: 20px 18px;
+        border-radius: 22px;
+        max-height: 90vh;
+        overflow-x: hidden;
+      }
+      .wizard-top { margin-bottom: 16px; gap: 10px; }
+      .wizard-body { min-height: 0; }
+      .wizard-question { font-size: 22px; margin-bottom: 16px; }
+      .wizard-footer { flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+      .wizard-footer-right { margin-left: auto; }
+      .scan-counters { gap: 8px; }
+      .scan-counter-tile { padding: 10px 12px; }
+      .scan-counter-num { font-size: 20px; }
+      .scan-src-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .scan-src-detail { max-width: 100%; text-align: left; white-space: normal; }
       .findings-list { grid-template-columns: 1fr; }
       .audit-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .dossier-header { grid-template-columns: 1fr; }
-      .quick-audit { min-width: 100%; }
+      .dossier-title { font-size: 23px; }
+      .action-bar { gap: 10px; }
+      .action-bar-left { gap: 6px; }
+      .action-bar-left .btn { padding: 9px 15px; font-size: 14px; }
     }
 
     @media (prefers-reduced-motion: reduce) {

@@ -39,13 +39,14 @@ export function renderLandingHtml(): string {
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
     body {
       font-family: var(--font-sans);
       background: var(--bg-dark);
       color: var(--ink-light);
       -webkit-font-smoothing: antialiased;
       line-height: 1.5;
+      overflow-x: clip;
     }
     a { color: inherit; text-decoration: none; }
 
@@ -330,12 +331,12 @@ export function renderLandingHtml(): string {
 
     .grid-3 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
       gap: 20px;
     }
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
       gap: 20px;
     }
     .card-light {
@@ -394,8 +395,21 @@ export function renderLandingHtml(): string {
     .footer-links a:hover { color: #f2f3f6; }
 
     @media (max-width: 640px) {
+      .container { padding: 0 18px; }
       .nav-hide-sm { display: none; }
-      .hero { padding: 56px 0 56px; }
+      .nav-inner { height: 60px; gap: 10px; }
+      .nav-links { gap: 6px; }
+      .nav-links .pill-btn { padding: 8px 14px; font-size: 13.5px; }
+      .hero { padding: 48px 0 52px; }
+      .kicker { font-size: 12.5px; padding: 6px 13px; margin-bottom: 18px; }
+      .hero-ctas { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 32px; }
+      .hero-ctas .pill-btn { width: 100%; }
+      .try-card { padding: 18px; border-radius: 20px; }
+      .try-label { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .try-input { min-width: 0; width: 100%; }
+      .try-form .pill-btn { width: 100%; }
+      .section-light, .section-dark { padding: 52px 0; }
+      .card-light, .card-dark { padding: 22px 20px; border-radius: 18px; }
     }
   </style>
 </head>
@@ -411,7 +425,7 @@ export function renderLandingHtml(): string {
       </a>
       <nav class="nav-links">
         <a href="https://github.com/mahdiebene/peepers" target="_blank" rel="noopener" class="pill-btn pill-text-dark nav-hide-sm">GitHub</a>
-        <a href="/app?demo=1" class="pill-btn pill-text-dark">Live demo</a>
+        <a href="/app?demo=1" class="pill-btn pill-text-dark nav-hide-sm">Live demo</a>
         <a href="/app?auth=login" class="pill-btn pill-ghost-dark">Sign in</a>
         <a href="/app?auth=signup" class="pill-btn pill-accent">Get started</a>
       </nav>
