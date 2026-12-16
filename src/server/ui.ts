@@ -246,7 +246,10 @@ export function renderDashboardHtml(): string {
       top: calc(100% + 8px);
       min-width: 215px;
       background: var(--surface-elevated);
-      border-radius: 16px;
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--hairline);
+      border-radius: 18px;
       padding: 6px;
       box-shadow: var(--shadow-float);
       z-index: 50;
@@ -369,6 +372,156 @@ export function renderDashboardHtml(): string {
     .quick-audit .field-input {
       flex: 1;
       min-width: 180px;
+    }
+
+    /* Custom Frosted Dropdown (replaces native OS select) */
+    .cselect {
+      position: relative;
+      display: inline-flex;
+      flex-shrink: 0;
+    }
+    .cselect-trigger {
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: -0.014em;
+      background: var(--fill);
+      color: var(--ink-primary);
+      border: none;
+      border-radius: 9999px;
+      padding: 10px 14px 10px 18px;
+      line-height: 1.35;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .cselect-trigger:hover,
+    .cselect.is-open .cselect-trigger {
+      background: var(--fill-hover);
+    }
+    .cselect-trigger:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+    .cselect-chevron {
+      width: 14px;
+      height: 14px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.14s ease;
+    }
+    .cselect.is-open .cselect-chevron {
+      transform: rotate(180deg);
+      color: var(--ink-primary);
+    }
+    .cselect-sm .cselect-trigger {
+      padding: 8px 12px 8px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      gap: 8px;
+    }
+    .cselect-menu {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 8px);
+      min-width: 204px;
+      max-height: min(440px, calc(100vh - 150px));
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--fill-hover) transparent;
+      background: var(--surface-elevated);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--hairline);
+      border-radius: 18px;
+      padding: 6px;
+      box-shadow: var(--shadow-float);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      opacity: 0;
+      transform: translateY(-6px) scale(0.97);
+      transform-origin: top center;
+      pointer-events: none;
+      transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .cselect-menu::-webkit-scrollbar {
+      width: 6px;
+    }
+    .cselect-menu::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .cselect-menu::-webkit-scrollbar-thumb {
+      background: var(--fill-hover);
+      border-radius: 9999px;
+    }
+    .cselect-align-right .cselect-menu {
+      left: auto;
+      right: 0;
+    }
+    .cselect-sm .cselect-menu {
+      min-width: 158px;
+    }
+    .cselect.is-open .cselect-menu {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .cselect-option {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: -0.014em;
+      padding: 8px 12px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+    .cselect-option:hover,
+    .cselect-option:focus-visible {
+      background: var(--fill);
+      outline: none;
+    }
+    .cselect-option.is-selected {
+      background: var(--fill-selected);
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .cselect-option.is-selected:hover {
+      background: var(--fill);
+    }
+    .cselect-check {
+      width: 15px;
+      height: 15px;
+      color: var(--accent);
+      flex-shrink: 0;
+      opacity: 0;
+      transform: scale(0.8);
+      transition: opacity 0.12s ease, transform 0.14s ease;
+    }
+    .cselect-option.is-selected .cselect-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .cselect-sep {
+      height: 1px;
+      background: var(--hairline);
+      margin: 4px 8px;
+      flex-shrink: 0;
     }
 
     /* Status Notice */
@@ -1433,18 +1586,36 @@ export function renderDashboardHtml(): string {
           aria-label="Website URL"
           required
         />
-        <select id="auditCategorySelect" class="field-select" aria-label="Category">
-          <option value="">Any site</option>
-          <option value="dentist">Dentist</option>
-          <option value="clinic">Clinic</option>
-          <option value="restaurant">Restaurant</option>
-          <option value="salon">Salon</option>
-          <option value="gym">Gym</option>
-          <option value="lawyer">Law firm</option>
-          <option value="boutique">Retail</option>
-          <option value="real_estate">Real estate</option>
-          <option value="hotel">Hotel</option>
-        </select>
+        <div class="cselect cselect-align-right" id="auditCategoryDropdown" data-cselect="auditCategory">
+          <input type="hidden" id="auditCategorySelect" value="" />
+          <button
+            type="button"
+            class="cselect-trigger"
+            id="auditCategoryTrigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-label="Category"
+            onclick="toggleCustomSelect('auditCategoryDropdown')"
+          >
+            <span class="cselect-label" id="auditCategoryLabel">Any site</span>
+            <svg class="cselect-chevron" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M3.25 5.25 7 9l3.75-3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <div class="cselect-menu" role="listbox" aria-labelledby="auditCategoryTrigger">
+            <button type="button" class="cselect-option is-selected" role="option" aria-selected="true" data-value="" onclick="selectAuditCategory('', 'Any site')"><span>Any site</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <div class="cselect-sep" role="separator"></div>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="dentist" onclick="selectAuditCategory('dentist', 'Dentist')"><span>Dentist</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="clinic" onclick="selectAuditCategory('clinic', 'Clinic')"><span>Clinic</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="restaurant" onclick="selectAuditCategory('restaurant', 'Restaurant')"><span>Restaurant</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="salon" onclick="selectAuditCategory('salon', 'Salon')"><span>Salon</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="gym" onclick="selectAuditCategory('gym', 'Gym')"><span>Gym</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="lawyer" onclick="selectAuditCategory('lawyer', 'Law firm')"><span>Law firm</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="boutique" onclick="selectAuditCategory('boutique', 'Retail')"><span>Retail</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="real_estate" onclick="selectAuditCategory('real_estate', 'Real estate')"><span>Real estate</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="button" class="cselect-option" role="option" aria-selected="false" data-value="hotel" onclick="selectAuditCategory('hotel', 'Hotel')"><span>Hotel</span><svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+          </div>
+        </div>
         <button id="auditSubmitBtn" type="submit" class="btn">Inspect</button>
       </form>
     </section>
@@ -1907,9 +2078,26 @@ export function renderDashboardHtml(): string {
       const reachUrl = contacts.email ? ('mailto:' + contacts.email) : lead.url;
       const isSaved = lead.status === 'saved';
 
-      const stageOptions = ['new', 'saved', 'contacted', 'replied', 'won'].map(st =>
-        '<option value="' + st + '"' + (lead.status === st ? ' selected' : '') + '>' + st.charAt(0).toUpperCase() + st.slice(1) + '</option>'
-      ).join('');
+      const stageLabel = lead.status ? (lead.status.charAt(0).toUpperCase() + lead.status.slice(1)) : 'New';
+      const stageOptions = ['new', 'saved', 'contacted', 'replied', 'won'].map(st => {
+        const label = st.charAt(0).toUpperCase() + st.slice(1);
+        const active = lead.status === st;
+        return (
+          '<button type="button" class="cselect-option' + (active ? ' is-selected' : '') + '" role="option" aria-selected="' + active + '" onclick="selectLeadStage(\\'' + esc(lead.id) + '\\', \\'' + st + '\\')">' +
+            '<span>' + label + '</span>' +
+            '<svg class="cselect-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>' +
+          '</button>'
+        );
+      }).join('');
+
+      const stageDropdownHtml =
+        '<div class="cselect cselect-sm cselect-align-right" id="leadStageDropdown">' +
+          '<button type="button" class="cselect-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Stage" onclick="toggleCustomSelect(\\'leadStageDropdown\\')">' +
+            '<span class="cselect-label">' + esc(stageLabel) + '</span>' +
+            '<svg class="cselect-chevron" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.25 5.25 7 9l3.75-3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></svg>' +
+          '</button>' +
+          '<div class="cselect-menu" role="listbox">' + stageOptions + '</div>' +
+        '</div>';
 
       document.getElementById('inspector').innerHTML =
         '<div class="dossier-inner">' +
@@ -1933,7 +2121,7 @@ export function renderDashboardHtml(): string {
               '<button type="button" class="btn" onclick="updateStatus(\\'' + esc(lead.id) + '\\', \\'' + (isSaved ? 'new' : 'saved') + '\\')">' + (isSaved ? 'Saved' : 'Save') + '</button>' +
               '<button type="button" class="btn btn-ghost" onclick="skipLead(\\'' + esc(lead.id) + '\\')">Skip</button>' +
             '</div>' +
-            '<select class="field-select stage-select" aria-label="Stage" onchange="updateStatus(\\'' + esc(lead.id) + '\\', this.value)">' + stageOptions + '</select>' +
+            stageDropdownHtml +
           '</div>' +
 
           (lead.aiReason ? '<div class="ai-note">' + esc(lead.aiReason) + '</div>' : '') +
@@ -2567,6 +2755,79 @@ export function renderDashboardHtml(): string {
         renderLiveScan();
       };
     }
+
+    function closeAllCustomSelects(exceptId) {
+      document.querySelectorAll('.cselect.is-open').forEach(el => {
+        if (exceptId && el.id === exceptId) return;
+        el.classList.remove('is-open');
+        const btn = el.querySelector('.cselect-trigger');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    function toggleCustomSelect(id) {
+      const root = document.getElementById(id);
+      if (!root) return;
+      const willOpen = !root.classList.contains('is-open');
+      closeAllCustomSelects(id);
+      document.querySelectorAll('details.export-menu[open]').forEach(d => d.removeAttribute('open'));
+      root.classList.toggle('is-open', willOpen);
+      const trigger = root.querySelector('.cselect-trigger');
+      if (trigger) trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+
+    function selectAuditCategory(value, label) {
+      const input = document.getElementById('auditCategorySelect');
+      const labelEl = document.getElementById('auditCategoryLabel');
+      const root = document.getElementById('auditCategoryDropdown');
+      if (input) input.value = value;
+      if (labelEl) labelEl.textContent = label;
+      if (root) {
+        root.querySelectorAll('.cselect-option').forEach(opt => {
+          const match = (opt.getAttribute('data-value') || '') === value;
+          opt.classList.toggle('is-selected', match);
+          opt.setAttribute('aria-selected', match ? 'true' : 'false');
+        });
+      }
+      closeAllCustomSelects();
+    }
+
+    function selectLeadStage(leadId, status) {
+      closeAllCustomSelects();
+      updateStatus(leadId, status);
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.cselect')) {
+        closeAllCustomSelects();
+      }
+      if (!e.target.closest('details.export-menu')) {
+        document.querySelectorAll('details.export-menu[open]').forEach(d => d.removeAttribute('open'));
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const openSelect = document.querySelector('.cselect.is-open');
+      if (!openSelect) return;
+      const options = Array.from(openSelect.querySelectorAll('.cselect-option'));
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        const trigger = openSelect.querySelector('.cselect-trigger');
+        closeAllCustomSelects();
+        if (trigger) trigger.focus();
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const currentIdx = options.indexOf(document.activeElement);
+        const selectedIdx = options.findIndex(o => o.classList.contains('is-selected'));
+        const startIdx = currentIdx >= 0 ? currentIdx : (selectedIdx >= 0 ? selectedIdx : -1);
+        const nextIdx = e.key === 'ArrowDown'
+          ? (startIdx + 1) % options.length
+          : (startIdx - 1 + options.length) % options.length;
+        options[nextIdx]?.focus();
+      }
+    });
 
     document.getElementById('scanBtn').addEventListener('click', openNewScanModal);
 
