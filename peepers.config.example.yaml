@@ -1,0 +1,144 @@
+# Peepers Configuration — Purely Potential Customers for Developers
+# Copy this file to `peepers.config.yaml` or run:
+#   npx peepers init --preset web-dev --city "Austin, Texas" --name "Alex Dev Studio"
+#
+# Built-in presets:
+#   web-dev | ecommerce | mobile-app | ai-automation | seo-performance | security-devops | saas-mvp
+
+profile:
+  name: Your Name / Studio
+  preset: web-dev
+  expertise: Modern Web Design & Full-Stack Web Development
+  offerSummary: >-
+    I design and build fast, mobile-first websites and web apps that turn visitors
+    into paying customers.
+  skills:
+    - Next.js
+    - React
+    - TypeScript
+    - Tailwind CSS
+    - Web Design
+    - Landing Pages
+    - Full-Stack
+  includeKeywords:
+    - website
+    - web app
+    - landing page
+    - redesign
+    - frontend
+    - react
+    - next.js
+    - wordpress
+    - wix
+    - squarespace
+  excludeKeywords:
+    - unpaid
+    - internship
+    - volunteer
+    - revshare only
+  # Website audit categories that trigger high lead scores for your expertise:
+  # no-website | availability | mobile | performance | seo | security | tech-stack | conversion | ecommerce | automation
+  targetAuditCategories:
+    - no-website
+    - availability
+    - mobile
+    - performance
+    - tech-stack
+    - conversion
+  minScore: 45
+
+sources:
+  # 0. Optional Exa Semantic Customer Search (auto-enabled when EXA_API_KEY is set in .env or env)
+  exaBuyers:
+    enabled: true
+    apiKeyEnv: EXA_API_KEY
+    auditDiscoveredSites: true
+
+  # 1. Free OpenStreetMap Local SMB Finder + Live Website Opportunity Auditor (zero API keys)
+  localBusiness:
+    enabled: true
+    locations:
+      - Austin, Texas
+    categories:
+      - dentist
+      - restaurant
+      - salon
+    limitPerQuery: 15
+    auditWebsites: true
+
+  # 2. Audit your own list of target domains / startup URLs
+  domainAudit:
+    enabled: false
+    domains: []
+    # domainsFile: ./targets.csv
+
+  # 3. Free Reddit Public RSS/JSON Buyer-Intent Scanner (strictly rejects [For Hire] & W2 jobs)
+  redditBuyers:
+    enabled: true
+    subreddits:
+      - forhire
+      - freelance_forhire
+      - smallbusiness
+      - Entrepreneur
+      - web_design
+    maxPostsPerSubreddit: 20
+    maxAgeDays: 14
+
+  # 4. Free Hacker News Algolia API Buyer Signals (excludes Who-is-Hiring W2 threads)
+  hnBuyers:
+    enabled: true
+    queries:
+      - need a web developer
+      - website redesign freelance
+      - looking for frontend contractor
+    maxAgeDays: 30
+    limit: 20
+
+  # 5. Free GitHub Paid Issues & Bounties (optional GITHUB_TOKEN env var for higher limits)
+  githubBounties:
+    enabled: true
+    languages:
+      - TypeScript
+      - JavaScript
+    labels:
+      - bounty
+      - paid
+    keywords:
+      - React
+      - Next.js
+      - TypeScript
+    limit: 15
+
+  # 6. Custom Public RSS/Atom Feeds (with optional automatic product website auditing)
+  rssSignals:
+    enabled: false
+    feeds:
+      - name: Product Hunt Launches
+        url: https://www.producthunt.com/feed
+        auditLinks: true
+    maxAgeDays: 7
+
+# Optional 100% Free AI Qualification & Personalized Pitch Drafting
+# Works with local Ollama (completely free & private), Gemini free tier, or Groq!
+ai:
+  enabled: false
+  provider: ollama # ollama | gemini | groq | openai-compatible
+  model: llama3.2
+  baseUrl: http://localhost:11434
+  apiKeyEnv: GEMINI_API_KEY
+  maxLeadsPerRun: 10
+
+# Free Alert Webhooks (set corresponding environment variables or GitHub Actions Secrets)
+notifications:
+  minScore: 70
+  discordWebhookEnv: PEEPERS_DISCORD_WEBHOOK
+  slackWebhookEnv: PEEPERS_SLACK_WEBHOOK
+  telegramBotTokenEnv: PEEPERS_TELEGRAM_BOT_TOKEN
+  telegramChatIdEnv: PEEPERS_TELEGRAM_CHAT_ID
+  genericWebhookEnv: PEEPERS_GENERIC_WEBHOOK
+
+storage:
+  dbPath: ./data/peepers.db
+
+schedule:
+  intervalMinutes: 360

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="peepers-logo-title">
+  <title id="peepers-logo-title">Peepers logo</title>
+  <g id="symbol">
+    <path
+      fill="#16181F"
+      fill-rule="evenodd"
+      d="M44 24 H152 L212 84 V112 L152 172 H96 V200 L64 232 H44 Z M96 68 H136 L166 98 L136 128 H96 Z"
+    />
+    <polygon fill="#FF4F17" points="132,82 148,98 132,114 116,98" />
+  </g>
+</svg>

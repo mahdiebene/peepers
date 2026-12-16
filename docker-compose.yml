@@ -1,0 +1,24 @@
+services:
+  peepers-dashboard:
+    build: .
+    ports:
+      - "4173:4173"
+    volumes:
+      - ./data:/app/data
+      - ./peepers.config.yaml:/app/peepers.config.yaml
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+
+  # Optional background scheduler service (uncomment to run continuous automated scans)
+  # peepers-watcher:
+  #   build: .
+  #   command: ["node", "dist/cli.js", "watch"]
+  #   volumes:
+  #     - ./data:/app/data
+  #     - ./peepers.config.yaml:/app/peepers.config.yaml
+  #   env_file:
+  #     - path: .env
+  #       required: false
+  #   restart: unless-stopped

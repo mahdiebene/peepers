@@ -1,0 +1,12 @@
+export * from './types.js';
+export { EXPERTISE_PRESETS, buildConfigFromPreset, listPresets } from './config/presets.js';
+export { loadConfig, saveConfig, resolveConfigPath } from './config/loader.js';
+export { auditWebsite, analyzeHtmlForAudit } from './core/auditor.js';
+export { qualifyCandidate, detectNonCustomerReason, extractBudget } from './core/qualifier.js';
+export { buildCandidateFingerprint, canonicalizeUrl } from './core/dedupe.js';
+export { enrichLeadWithAi } from './core/ai-enricher.js';
+export { runCustomerScan, auditSingleWebsiteAsLead } from './core/engine.js';
+export { SourceRegistry, createDefaultSourceRegistry } from './sources/registry.js';
+export { PeepersDatabase } from './storage/database.js';
+export { exportLeadsAsCsv, exportLeadsAsJson, exportLeadsAsMarkdown } from './exporters/index.js';
+export { createDashboardServer, startDashboardServer } from './server/app.js';
