@@ -5,12 +5,33 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CustomerType, LeadStatus, LeadTier, PeepersConfig } from '../types.js';
 import { saveConfig } from '../config/loader.js';
-import { listPresets } from '../config/presets.js';
+import { buildConfigFromPreset, listPresets } from '../config/presets.js';
 import { auditSingleWebsiteAsLead, runCustomerScan } from '../core/engine.js';
 import { exportLeadsAsCsv, exportLeadsAsJson, exportLeadsAsMarkdown } from '../exporters/index.js';
 import { resolveExaApiKey } from '../sources/exa-buyers.js';
 import { createDefaultSourceRegistry, type SourceRegistry } from '../sources/registry.js';
 import { PeepersDatabase } from '../storage/database.js';
+import { DEMO_LEADS, DEMO_SCAN_RUNS, getDemoStats, queryDemoLeads } from '../storage/demo-data.js';
+import { SupabaseLeadStore } from '../storage/supabase-store.js';
+import type { LeadStore } from '../storage/types.js';
+import {
+  clearAuthCookies,
+  createPublicSupabaseClient,
+  getAuthRedirectUrl,
+  resolveAuthenticatedSession,
+  resolveSupabaseEnv,
+  setAuthCookies,
+  type AuthenticatedUser,
+  type SupabaseEnvConfig
+} from './auth.js';
+import { renderLandingHtml } from './landing.js';
+import {
+  applySecurityHeaders,
+  ExaQuotaTracker,
+  getClientIp,
+  SlidingWindowLimiter,
+  type ExaQuotaStatus
+} from './security.js';
 import { renderDashboardHtml } from './ui.js';
 
 export interface DashboardServerOptions {
@@ -20,6 +41,8 @@ export interface DashboardServerOptions {
   db: PeepersDatabase;
   registry?: SourceRegistry;
   logger?: (msg: string) => void;
+  supabaseEnv?: SupabaseEnvConfig | null;
+  disableRateLimit?: boolean;
 }
 
 const VALID_STATUSES = new Set<LeadStatus>(['new', 'saved', 'contacted', 'replied', 'won', 'dismissed']);
@@ -64,20 +87,142 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
   res.end(body);
 }
 
+interface ResolvedWorkspace {
+  hostedMode: boolean;
+  demoMode: boolean;
+  user: AuthenticatedUser | null;
+  store: LeadStore | null;
+  supabaseStore: SupabaseLeadStore | null;
+  config: PeepersConfig;
+  configured: boolean;
+  scanKey: string;
+}
+
 export function createDashboardServer(options: DashboardServerOptions): http.Server {
-  let currentConfig = options.config;
-  let isConfigured = options.configured ?? true;
+  let localConfig = options.config;
+  let localConfigured = options.configured ?? true;
   const registry = options.registry ?? createDefaultSourceRegistry();
   const logger = options.logger ?? ((msg) => console.log(msg));
-  let scanInProgress = false;
+  const supabaseEnv =
+    options.supabaseEnv !== undefined ? options.supabaseEnv : resolveSupabaseEnv();
+  const hostedMode = Boolean(supabaseEnv);
+
+  const activeScans = new Set<string>();
+  const auditLimiter = new SlidingWindowLimiter(
+    Number(process.env.PEEPERS_AUDIT_RATE_LIMIT) || 20,
+    10 * 60 * 1000
+  );
+  const scanLimiter = new SlidingWindowLimiter(
+    Number(process.env.PEEPERS_SCAN_RATE_LIMIT) || 12,
+    10 * 60 * 1000
+  );
+  const authLimiter = new SlidingWindowLimiter(20, 10 * 60 * 1000);
+  const exaQuota = new ExaQuotaTracker();
+
+  const enforceRateLimit = (
+    limiter: SlidingWindowLimiter,
+    key: string,
+    res: http.ServerResponse
+  ): boolean => {
+    if (options.disableRateLimit) return true;
+    const decision = limiter.check(key);
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(decision.retryAfterSec));
+      sendJson(res, 429, {
+        error: `Too many requests. Please try again in ${decision.retryAfterSec}s.`,
+        retryAfterSec: decision.retryAfterSec
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const resolveWorkspace = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<ResolvedWorkspace> => {
+    if (!hostedMode || !supabaseEnv) {
+      return {
+        hostedMode: false,
+        demoMode: false,
+        user: null,
+        store: options.db,
+        supabaseStore: null,
+        config: localConfig,
+        configured: localConfigured,
+        scanKey: 'local'
+      };
+    }
+
+    const auth = await resolveAuthenticatedSession(supabaseEnv, req, res);
+    if (!auth) {
+      const demoCfg = buildConfigFromPreset('web-dev', { name: 'Demo Studio' });
+      return {
+        hostedMode: true,
+        demoMode: true,
+        user: null,
+        store: null,
+        supabaseStore: null,
+        config: demoCfg,
+        configured: true,
+        scanKey: `anon:${getClientIp(req)}`
+      };
+    }
+
+    const supabaseStore = new SupabaseLeadStore(auth.client, auth.user.id);
+    const saved = await supabaseStore.loadUserConfig();
+    if (saved) {
+      return {
+        hostedMode: true,
+        demoMode: false,
+        user: auth.user,
+        store: supabaseStore,
+        supabaseStore,
+        config: saved.config,
+        configured: saved.configured,
+        scanKey: `user:${auth.user.id}`
+      };
+    }
+
+    const starter = buildConfigFromPreset('web-dev', {
+      name: auth.user.name || auth.user.email.split('@')[0] || 'Your Name / Studio',
+      locations: []
+    });
+    return {
+      hostedMode: true,
+      demoMode: false,
+      user: auth.user,
+      store: supabaseStore,
+      supabaseStore,
+      config: starter,
+      configured: false,
+      scanKey: `user:${auth.user.id}`
+    };
+  };
 
   return http.createServer(async (req, res) => {
+    applySecurityHeaders(res);
     try {
       const method = req.method ?? 'GET';
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const pathname = url.pathname;
+      const clientIp = getClientIp(req);
 
+      // Landing & App HTML routes
       if ((method === 'GET' || method === 'HEAD') && pathname === '/') {
+        const html = hostedMode ? renderLandingHtml() : renderDashboardHtml();
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(method === 'HEAD' ? undefined : html);
+        return;
+      }
+
+      if ((method === 'GET' || method === 'HEAD') && pathname === '/landing') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(method === 'HEAD' ? undefined : renderLandingHtml());
+        return;
+      }
+
+      if ((method === 'GET' || method === 'HEAD') && (pathname === '/app' || pathname === '/app/')) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(method === 'HEAD' ? undefined : renderDashboardHtml());
         return;
@@ -98,39 +243,235 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
 
       if ((method === 'GET' || method === 'HEAD') && pathname === '/api/health') {
         if (method === 'HEAD') {
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+          });
           res.end();
           return;
         }
-        sendJson(res, 200, { ok: true, scanInProgress });
+        sendJson(res, 200, {
+          ok: true,
+          mode: hostedMode ? 'hosted' : 'local',
+          scanInProgress: activeScans.size > 0
+        });
         return;
       }
 
-      if (method === 'GET' && pathname === '/api/overview') {
+      // ==================== AUTH ENDPOINTS (HOSTED MODE) ====================
+      if (pathname === '/api/auth/me' && method === 'GET') {
+        if (!hostedMode || !supabaseEnv) {
+          sendJson(res, 200, { hostedMode: false, user: null });
+          return;
+        }
+        const auth = await resolveAuthenticatedSession(supabaseEnv, req, res);
+        sendJson(res, 200, { hostedMode: true, user: auth?.user ?? null });
+        return;
+      }
+
+      if (pathname === '/api/auth/signup' && method === 'POST') {
+        if (!hostedMode || !supabaseEnv) {
+          sendJson(res, 400, { error: 'Auth is only active in hosted mode.' });
+          return;
+        }
+        if (!enforceRateLimit(authLimiter, `auth:${clientIp}`, res)) return;
+        const body = (await readJsonBody(req)) as { email?: string; password?: string; name?: string };
+        const email = (body.email ?? '').trim().toLowerCase();
+        const password = body.password ?? '';
+        const name = (body.name ?? '').trim();
+        if (!email || !email.includes('@')) {
+          sendJson(res, 400, { error: 'Enter a valid email address.' });
+          return;
+        }
+        if (password.length < 6) {
+          sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+          return;
+        }
+
+        const supa = createPublicSupabaseClient(supabaseEnv);
+        const { data, error } = await supa.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: getAuthRedirectUrl(req),
+            data: name ? { name } : undefined
+          }
+        });
+
+        if (error) {
+          sendJson(res, 400, { error: error.message });
+          return;
+        }
+
+        if (data.session && data.user) {
+          setAuthCookies(req, res, data.session.access_token, data.session.refresh_token);
+          sendJson(res, 200, {
+            authenticated: true,
+            needsEmailConfirmation: false,
+            user: {
+              id: data.user.id,
+              email: data.user.email ?? email,
+              name: name || undefined
+            }
+          });
+          return;
+        }
+
         sendJson(res, 200, {
-          configured: isConfigured,
-          exaConfigured: Boolean(resolveExaApiKey(currentConfig)),
-          profile: currentConfig.profile,
-          config: currentConfig,
+          authenticated: false,
+          needsEmailConfirmation: true,
+          message: 'Check your email to confirm your account, then sign in.'
+        });
+        return;
+      }
+
+      if (pathname === '/api/auth/login' && method === 'POST') {
+        if (!hostedMode || !supabaseEnv) {
+          sendJson(res, 400, { error: 'Auth is only active in hosted mode.' });
+          return;
+        }
+        if (!enforceRateLimit(authLimiter, `auth:${clientIp}`, res)) return;
+        const body = (await readJsonBody(req)) as { email?: string; password?: string };
+        const email = (body.email ?? '').trim().toLowerCase();
+        const password = body.password ?? '';
+        if (!email || !password) {
+          sendJson(res, 400, { error: 'Email and password are required.' });
+          return;
+        }
+
+        const supa = createPublicSupabaseClient(supabaseEnv);
+        const { data, error } = await supa.auth.signInWithPassword({ email, password });
+        if (error || !data.session || !data.user) {
+          sendJson(res, 401, { error: error?.message || 'Invalid email or password.' });
+          return;
+        }
+
+        setAuthCookies(req, res, data.session.access_token, data.session.refresh_token);
+        const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+        sendJson(res, 200, {
+          authenticated: true,
+          user: {
+            id: data.user.id,
+            email: data.user.email ?? email,
+            name: typeof meta.name === 'string' ? meta.name : undefined
+          }
+        });
+        return;
+      }
+
+      if (pathname === '/api/auth/session' && method === 'POST') {
+        if (!hostedMode || !supabaseEnv) {
+          sendJson(res, 400, { error: 'Auth is only active in hosted mode.' });
+          return;
+        }
+        const body = (await readJsonBody(req)) as { accessToken?: string; refreshToken?: string };
+        if (!body.accessToken) {
+          sendJson(res, 400, { error: 'Missing accessToken' });
+          return;
+        }
+        const supa = createPublicSupabaseClient(supabaseEnv);
+        const { data, error } = await supa.auth.getUser(body.accessToken);
+        if (error || !data.user) {
+          sendJson(res, 401, { error: 'Invalid session token' });
+          return;
+        }
+        setAuthCookies(req, res, body.accessToken, body.refreshToken);
+        const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+        sendJson(res, 200, {
+          authenticated: true,
+          user: {
+            id: data.user.id,
+            email: data.user.email ?? '',
+            name: typeof meta.name === 'string' ? meta.name : undefined
+          }
+        });
+        return;
+      }
+
+      if (pathname === '/api/auth/logout' && method === 'POST') {
+        if (hostedMode && supabaseEnv) {
+          const auth = await resolveAuthenticatedSession(supabaseEnv, req, res);
+          if (auth) {
+            await auth.client.auth.signOut().catch(() => undefined);
+          }
+          clearAuthCookies(req, res);
+        }
+        sendJson(res, 200, { loggedOut: true });
+        return;
+      }
+
+      // ==================== WORKSPACE API ROUTES ====================
+      const ws = await resolveWorkspace(req, res);
+      const exaServerConfigured = Boolean(resolveExaApiKey(ws.config));
+
+      let exaQuotaInfo: ExaQuotaStatus | null = null;
+      if (exaServerConfigured && !ws.demoMode) {
+        const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+        exaQuotaInfo = exaQuota.inspect(ws.scanKey, persistedUsed);
+      }
+
+      if (method === 'GET' && pathname === '/api/overview') {
+        if (ws.demoMode) {
+          sendJson(res, 200, {
+            hostedMode: true,
+            demoMode: true,
+            user: null,
+            configured: true,
+            exaConfigured: exaServerConfigured,
+            exaQuota: null,
+            profile: ws.config.profile,
+            config: ws.config,
+            presets: listPresets(),
+            stats: getDemoStats(),
+            sources: registry.list().map((s) => ({
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              enabled: s.isEnabled(ws.config)
+            })),
+            recentRuns: DEMO_SCAN_RUNS,
+            scanInProgress: false
+          });
+          return;
+        }
+
+        const stats = await ws.store!.getStats();
+        const recentRuns = await ws.store!.listScanRuns(10);
+        sendJson(res, 200, {
+          hostedMode: ws.hostedMode,
+          demoMode: false,
+          user: ws.user,
+          configured: ws.configured,
+          exaConfigured: exaServerConfigured,
+          exaQuota: exaQuotaInfo,
+          profile: ws.config.profile,
+          config: ws.config,
           presets: listPresets(),
-          stats: options.db.getStats(),
+          stats,
           sources: registry.list().map((s) => ({
             id: s.id,
             name: s.name,
             description: s.description,
-            enabled: s.isEnabled(currentConfig)
+            enabled: s.isEnabled(ws.config)
           })),
-          recentRuns: options.db.listScanRuns(10),
-          scanInProgress
+          recentRuns,
+          scanInProgress: activeScans.has(ws.scanKey)
         });
         return;
       }
 
       if (method === 'DELETE' && pathname === '/api/leads') {
+        if (ws.demoMode) {
+          sendJson(res, 401, {
+            error: 'Sign in free to manage or clear your own leads.',
+            authRequired: true
+          });
+          return;
+        }
         const rawScope = (url.searchParams.get('scope') ?? 'all').toLowerCase();
         const scope: 'all' | 'last_scan' | 'dismissed' =
           rawScope === 'last_scan' || rawScope === 'dismissed' ? rawScope : 'all';
-        const removed = options.db.clearLeads(scope);
+        const removed = await ws.store!.clearLeads(scope);
         sendJson(res, 200, { removed, scope });
         return;
       }
@@ -144,8 +485,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const minScoreParam = url.searchParams.get('minScore');
         const minScore = minScoreParam ? Number(minScoreParam) : undefined;
         const limit = Number(url.searchParams.get('limit') ?? 200);
-
-        const leads = options.db.listLeads({
+        const filters = {
           status,
           tier,
           customerType,
@@ -153,7 +493,11 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           search,
           minScore,
           limit: Number.isNaN(limit) ? 200 : Math.min(limit, 500)
-        });
+        };
+
+        const leads = ws.demoMode
+          ? queryDemoLeads(filters)
+          : await ws.store!.listLeads(filters);
         sendJson(res, 200, { leads, total: leads.length });
         return;
       }
@@ -162,12 +506,21 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       if (leadMatch) {
         const id = decodeURIComponent(leadMatch[1]);
         if (method === 'GET') {
-          const lead = options.db.getLead(id);
+          const lead = ws.demoMode
+            ? DEMO_LEADS.find((l) => l.id === id) ?? null
+            : await ws.store!.getLead(id);
           if (!lead) {
             sendJson(res, 404, { error: 'Lead not found' });
             return;
           }
           sendJson(res, 200, { lead });
+          return;
+        }
+        if (ws.demoMode) {
+          sendJson(res, 401, {
+            error: 'Create a free account or sign in to save and update prospects.',
+            authRequired: true
+          });
           return;
         }
         if (method === 'PATCH') {
@@ -180,7 +533,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             sendJson(res, 400, { error: `Invalid lead status "${body.status}"` });
             return;
           }
-          const updated = options.db.updateLeadCrm(id, {
+          const updated = await ws.store!.updateLeadCrm(id, {
             status: body.status,
             notes: typeof body.notes === 'string' ? body.notes : undefined,
             pitchDraft: typeof body.pitchDraft === 'string' ? body.pitchDraft : undefined
@@ -193,7 +546,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           return;
         }
         if (method === 'DELETE') {
-          const deleted = options.db.deleteLead(id);
+          const deleted = await ws.store!.deleteLead(id);
           if (!deleted) {
             sendJson(res, 404, { error: 'Lead not found' });
             return;
@@ -204,20 +557,28 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       }
 
       if (method === 'GET' && pathname === '/api/scan/stream') {
-        if (!isConfigured) {
+        if (ws.demoMode) {
+          sendJson(res, 401, {
+            error: 'Create a free account or sign in to run live customer scans.',
+            authRequired: true
+          });
+          return;
+        }
+        if (!ws.configured) {
           sendJson(res, 400, {
             error: 'Set up your profile first so Peepers knows what customers to scan for.',
             needsSetup: true
           });
           return;
         }
-        if (scanInProgress) {
+        if (activeScans.has(ws.scanKey)) {
           sendJson(res, 409, { error: 'A customer scan is already running.' });
           return;
         }
+        if (!enforceRateLimit(scanLimiter, `scan:${ws.scanKey}`, res)) return;
 
         const sourcesParam = url.searchParams.get('sources');
-        const onlySources = sourcesParam
+        let onlySources = sourcesParam
           ? sourcesParam.split(',').map((s) => s.trim()).filter(Boolean)
           : undefined;
         const focusParam = (url.searchParams.get('focus') ?? '').trim();
@@ -236,16 +597,16 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const clearFirst = url.searchParams.get('clear') === 'true';
 
         let scanConfig: PeepersConfig = {
-          ...currentConfig,
+          ...ws.config,
           sources: {
-            ...currentConfig.sources,
+            ...ws.config.sources,
             localBusiness: {
-              ...currentConfig.sources.localBusiness,
+              ...ws.config.sources.localBusiness,
               ...(citiesParam.length > 0 ? { enabled: true, locations: citiesParam } : {}),
               ...(categoriesParam.length > 0 ? { categories: categoriesParam } : {})
             },
             domainAudit: {
-              ...currentConfig.sources.domainAudit,
+              ...ws.config.sources.domainAudit,
               ...(domainsParam.length > 0 ? { enabled: true, domains: domainsParam } : {})
             }
           }
@@ -273,9 +634,28 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           };
         }
 
-        const activeSources = onlySources
-          ? registry.list().filter((s) => onlySources.includes(s.id))
+        let activeSources = onlySources
+          ? registry.list().filter((s) => onlySources!.includes(s.id))
           : registry.list().filter((s) => s.isEnabled(scanConfig));
+
+        // Enforce Exa daily quota in hosted mode (or whenever EXA_DAILY_USER_LIMIT applies)
+        let consumeExaThisRun = false;
+        const wantsExa = activeSources.some((s) => s.id === 'exa-buyers') && exaServerConfigured;
+        if (wantsExa && (ws.hostedMode || Boolean(process.env.EXA_DAILY_USER_LIMIT))) {
+          const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+          const check = exaQuota.inspect(ws.scanKey, persistedUsed);
+          if (!check.allowed) {
+            if (activeSources.length === 1) {
+              sendJson(res, 429, { error: check.reason, exaLimitReached: true });
+              return;
+            }
+            // Strip Exa and continue with free sources
+            activeSources = activeSources.filter((s) => s.id !== 'exa-buyers');
+            onlySources = activeSources.map((s) => s.id);
+          } else {
+            consumeExaThisRun = true;
+          }
+        }
 
         if (activeSources.length === 0) {
           sendJson(res, 400, {
@@ -301,15 +681,23 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const abortController = new AbortController();
         req.on('close', () => abortController.abort());
 
-        scanInProgress = true;
+        activeScans.add(ws.scanKey);
         try {
+          if (consumeExaThisRun) {
+            const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+            exaQuota.consume(ws.scanKey, persistedUsed);
+            if (ws.supabaseStore) {
+              await ws.supabaseStore.incrementExaUsageToday().catch(() => undefined);
+            }
+          }
+
           if (clearFirst) {
-            options.db.clearLeads('all');
+            await ws.store!.clearLeads('all');
           }
 
           await runCustomerScan({
             config: scanConfig,
-            db: options.db,
+            db: ws.store!,
             registry,
             onlySources,
             notify: url.searchParams.get('notify') !== 'false',
@@ -323,7 +711,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             message: err instanceof Error ? err.message : 'Scan failed'
           });
         } finally {
-          scanInProgress = false;
+          activeScans.delete(ws.scanKey);
           if (!res.writableEnded) {
             res.end();
           }
@@ -332,14 +720,21 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       }
 
       if (method === 'POST' && pathname === '/api/scan') {
-        if (!isConfigured) {
+        if (ws.demoMode) {
+          sendJson(res, 401, {
+            error: 'Create a free account or sign in to run live customer scans.',
+            authRequired: true
+          });
+          return;
+        }
+        if (!ws.configured) {
           sendJson(res, 400, {
             error: 'Set up your profile first so Peepers knows what customers to scan for.',
             needsSetup: true
           });
           return;
         }
-        const enabledSources = registry.list().filter((s) => s.isEnabled(currentConfig));
+        const enabledSources = registry.list().filter((s) => s.isEnabled(ws.config));
         if (enabledSources.length === 0) {
           sendJson(res, 400, {
             error: 'No customer sources are active. Enable at least one source (and add a city for local businesses).',
@@ -347,29 +742,63 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           });
           return;
         }
-        if (scanInProgress) {
+        if (activeScans.has(ws.scanKey)) {
           sendJson(res, 409, { error: 'A customer scan is already running.' });
           return;
         }
+        if (!enforceRateLimit(scanLimiter, `scan:${ws.scanKey}`, res)) return;
+
         const body = (await readJsonBody(req)) as { sources?: string[]; notify?: boolean };
-        scanInProgress = true;
+        let onlySources = Array.isArray(body.sources) ? body.sources : undefined;
+        const selected = onlySources
+          ? registry.list().filter((s) => onlySources!.includes(s.id))
+          : enabledSources;
+
+        let consumeExa = false;
+        if (
+          selected.some((s) => s.id === 'exa-buyers') &&
+          exaServerConfigured &&
+          (ws.hostedMode || Boolean(process.env.EXA_DAILY_USER_LIMIT))
+        ) {
+          const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+          const check = exaQuota.inspect(ws.scanKey, persistedUsed);
+          if (!check.allowed) {
+            if (selected.length === 1) {
+              sendJson(res, 429, { error: check.reason, exaLimitReached: true });
+              return;
+            }
+            onlySources = selected.filter((s) => s.id !== 'exa-buyers').map((s) => s.id);
+          } else {
+            consumeExa = true;
+          }
+        }
+
+        activeScans.add(ws.scanKey);
         try {
+          if (consumeExa) {
+            const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+            exaQuota.consume(ws.scanKey, persistedUsed);
+            if (ws.supabaseStore) {
+              await ws.supabaseStore.incrementExaUsageToday().catch(() => undefined);
+            }
+          }
           const summary = await runCustomerScan({
-            config: currentConfig,
-            db: options.db,
+            config: ws.config,
+            db: ws.store!,
             registry,
-            onlySources: Array.isArray(body.sources) ? body.sources : undefined,
+            onlySources,
             notify: body.notify !== false,
             logger
           });
           sendJson(res, 200, summary);
         } finally {
-          scanInProgress = false;
+          activeScans.delete(ws.scanKey);
         }
         return;
       }
 
       if (method === 'POST' && pathname === '/api/audit') {
+        if (!enforceRateLimit(auditLimiter, `audit:${ws.user?.id ?? clientIp}`, res)) return;
         const body = (await readJsonBody(req)) as {
           url?: string;
           businessCategory?: string;
@@ -379,28 +808,45 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           sendJson(res, 400, { error: 'Missing "url" field' });
           return;
         }
-        const result = await auditSingleWebsiteAsLead(body.url, currentConfig, options.db, {
+        const canSave = !ws.demoMode && Boolean(ws.store) && body.saveToDb !== false;
+        const result = await auditSingleWebsiteAsLead(body.url, ws.config, canSave ? ws.store! : undefined, {
           businessCategory: body.businessCategory,
-          saveToDb: body.saveToDb !== false
+          saveToDb: canSave
         });
-        sendJson(res, 200, result);
+        sendJson(res, 200, { ...result, demoMode: ws.demoMode });
         return;
       }
 
       if (method === 'PUT' && pathname === '/api/config') {
+        if (ws.demoMode) {
+          sendJson(res, 401, {
+            error: 'Create a free account or sign in to customize and save your profile.',
+            authRequired: true
+          });
+          return;
+        }
         const body = (await readJsonBody(req)) as PeepersConfig;
         if (!body || !body.profile || !body.sources) {
           sendJson(res, 400, { error: 'Invalid configuration payload' });
           return;
         }
-        currentConfig = body;
-        isConfigured = true;
-        saveConfig(currentConfig, options.configPath);
+        if (ws.supabaseStore) {
+          await ws.supabaseStore.saveUserConfig(body);
+          sendJson(res, 200, {
+            saved: true,
+            configured: true,
+            config: body
+          });
+          return;
+        }
+        localConfig = body;
+        localConfigured = true;
+        saveConfig(localConfig, options.configPath);
         sendJson(res, 200, {
           saved: true,
           configured: true,
           configPath: options.configPath,
-          config: currentConfig
+          config: localConfig
         });
         return;
       }
@@ -408,7 +854,9 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       if (method === 'GET' && pathname === '/api/export') {
         const format = (url.searchParams.get('format') ?? 'csv').toLowerCase();
         const status = (url.searchParams.get('status') ?? 'all') as LeadStatus | 'all';
-        const leads = options.db.listLeads({ status, limit: 2000 });
+        const leads = ws.demoMode
+          ? queryDemoLeads({ status, limit: 2000 })
+          : await ws.store!.listLeads({ status, limit: 2000 });
 
         if (format === 'json') {
           res.writeHead(200, {
@@ -423,7 +871,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             'Content-Type': 'text/markdown; charset=utf-8',
             'Content-Disposition': 'attachment; filename="peepers-customers.md"'
           });
-          res.end(exportLeadsAsMarkdown(leads, `Peepers Customers — ${currentConfig.profile.expertise}`));
+          res.end(exportLeadsAsMarkdown(leads, `Peepers Customers — ${ws.config.profile.expertise}`));
           return;
         }
         res.writeHead(200, {

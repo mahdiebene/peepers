@@ -12,5 +12,13 @@ services:
         value: "22"
       - key: HOST
         value: "0.0.0.0"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
       - key: EXA_API_KEY
         sync: false
+      - key: EXA_DAILY_USER_LIMIT
+        value: "3"
+      - key: EXA_DAILY_GLOBAL_LIMIT
+        value: "50"

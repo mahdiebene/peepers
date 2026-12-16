@@ -14,11 +14,11 @@ import { buildCandidateFingerprint } from './dedupe.js';
 import { qualifyCandidate } from './qualifier.js';
 import { dispatchNotifications } from '../notifiers/index.js';
 import { createDefaultSourceRegistry, type SourceRegistry } from '../sources/registry.js';
-import { PeepersDatabase } from '../storage/database.js';
+import type { LeadStore } from '../storage/types.js';
 
 export interface RunScanOptions {
   config: PeepersConfig;
-  db: PeepersDatabase;
+  db: LeadStore;
   registry?: SourceRegistry;
   onlySources?: string[];
   notify?: boolean;
@@ -156,7 +156,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
           updatedAt: now
         };
 
-        const { lead: persisted, isNew } = db.upsertLead(lead);
+        const { lead: persisted, isNew } = await db.upsertLead(lead);
         metrics.qualified++;
         totalQualified++;
 
@@ -204,7 +204,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
     for (const lead of toEnrich) {
       try {
         const enriched = await enrichLeadWithAi(lead, config.profile, config.ai);
-        db.upsertLead(enriched);
+        await db.upsertLead(enriched);
         const idx = brandNewLeads.findIndex((l) => l.id === enriched.id);
         if (idx !== -1) brandNewLeads[idx] = enriched;
         const allIdx = allSavedLeads.findIndex((l) => l.id === enriched.id);
@@ -236,7 +236,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
     leads: allSavedLeads
   };
 
-  db.recordScanRun(summary);
+  await db.recordScanRun(summary);
   emit({ type: 'scan_done', summary });
   return summary;
 }
@@ -244,7 +244,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
 export async function auditSingleWebsiteAsLead(
   rawUrl: string,
   config: PeepersConfig,
-  db?: PeepersDatabase,
+  db?: LeadStore,
   options?: { businessCategory?: string; saveToDb?: boolean }
 ): Promise<{
   audit: Awaited<ReturnType<typeof auditWebsite>>;
@@ -323,7 +323,7 @@ export async function auditSingleWebsiteAsLead(
       updatedAt: now
     };
     if (db && options?.saveToDb !== false) {
-      lead = db.upsertLead(lead).lead;
+      lead = (await db.upsertLead(lead)).lead;
     }
   }
 

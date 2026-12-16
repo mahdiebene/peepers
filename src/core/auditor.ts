@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { AuditIssue, ContactInfo, WebsiteAudit } from '../types.js';
-import { isPrivateOrLocalHostname, normalizeUrl, safeFetchText } from '../utils/http.js';
+import { assertSafePublicUrl, isPrivateOrLocalHostname, normalizeUrl, safeFetchText } from '../utils/http.js';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const IGNORED_EMAIL_DOMAINS = [
@@ -546,10 +546,17 @@ export async function auditWebsite(
   }
 
   try {
+    await assertSafePublicUrl(normalized);
+  } catch (error) {
+    return makeUnreachableAudit(normalized, error instanceof Error ? error.message : 'Blocked unsafe URL');
+  }
+
+  try {
     const res = await safeFetchText(normalized, {
       timeoutMs: options?.timeoutMs ?? 8000,
       maxBytes: 1_200_000,
-      signal: options?.signal
+      signal: options?.signal,
+      blockPrivateIps: true
     });
 
     const headerMap: Record<string, string> = {};
@@ -574,7 +581,8 @@ export async function auditWebsite(
         const httpRes = await safeFetchText(httpUrl, {
           timeoutMs: options?.timeoutMs ?? 7000,
           maxBytes: 1_200_000,
-          signal: options?.signal
+          signal: options?.signal,
+          blockPrivateIps: true
         });
         const headerMap: Record<string, string> = {};
         httpRes.headers.forEach((value, key) => {

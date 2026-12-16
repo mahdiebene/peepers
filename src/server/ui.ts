@@ -1480,6 +1480,112 @@ export function renderDashboardHtml(): string {
       text-overflow: ellipsis;
     }
 
+    /* Hosted Auth & Demo Mode Chrome */
+    .demo-bar {
+      display: none;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-ink);
+      padding: 9px 28px;
+      font-size: 14px;
+      font-weight: 500;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .demo-bar.visible { display: flex; }
+    .demo-bar-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .demo-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .demo-bar .btn-accent {
+      background: var(--accent);
+      color: #f8f9fb;
+      padding: 6px 15px;
+      font-size: 13.5px;
+    }
+    .demo-bar .btn-accent:hover {
+      background: #e54310;
+    }
+    .auth-tabs {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--fill);
+      padding: 4px;
+      border-radius: 9999px;
+      margin-bottom: 20px;
+    }
+    .auth-tab {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 18px;
+      border-radius: 9999px;
+      cursor: pointer;
+    }
+    .auth-tab.active {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-ink);
+    }
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .auth-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .auth-field label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding-left: 4px;
+    }
+    .auth-msg {
+      display: none;
+      padding: 11px 16px;
+      border-radius: 14px;
+      background: var(--fill);
+      color: var(--ink-primary);
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .auth-msg.visible { display: block; }
+    .auth-msg.is-error {
+      background: var(--score-hot-bg);
+      color: var(--score-hot-ink);
+    }
+    .account-meta {
+      padding: 8px 14px 10px;
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 4px;
+    }
+    .account-email {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      word-break: break-all;
+    }
+    .account-quota {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
     @media (max-width: 960px) {
       .shell {
         height: auto;
@@ -1554,6 +1660,19 @@ export function renderDashboardHtml(): string {
           </div>
         </details>
         <button id="scanBtn" type="button" class="btn btn-primary is-hidden">New scan</button>
+        <button id="authSignInBtn" type="button" class="btn btn-ghost is-hidden" onclick="openAuthModal('login')">Sign in</button>
+        <button id="authSignUpBtn" type="button" class="btn btn-primary is-hidden" onclick="openAuthModal('signup')">Create account</button>
+        <details id="accountMenu" class="export-menu is-hidden">
+          <summary id="accountSummaryBtn" class="btn btn-ghost">Account</summary>
+          <div class="export-popover">
+            <div class="account-meta">
+              <div id="accountEmailText" class="account-email"></div>
+              <div id="accountQuotaText" class="account-quota"></div>
+            </div>
+            <button type="button" onclick="openConfigModal(0); closeMenus();">Edit profile</button>
+            <button type="button" class="is-danger" onclick="logoutAccount()">Sign out</button>
+          </div>
+        </details>
       </div>
     </header>
 
@@ -1620,6 +1739,14 @@ export function renderDashboardHtml(): string {
       </form>
     </section>
 
+    <div id="demoBanner" class="demo-bar" role="region" aria-label="Demo workspace notice">
+      <span class="demo-bar-text">
+        <span class="demo-dot" aria-hidden="true"></span>
+        <span>Live sample workspace — create a free account to run scans &amp; save your own leads.</span>
+      </span>
+      <button type="button" class="btn btn-accent" onclick="openAuthModal('signup')">Create free account</button>
+    </div>
+
     <div id="statusBanner" class="notice-bar" role="status" aria-live="polite">
       <span id="statusText"></span>
       <button type="button" class="btn btn-ghost btn-sm" onclick="hideBanner()">Dismiss</button>
@@ -1642,6 +1769,36 @@ export function renderDashboardHtml(): string {
 
       <section id="inspector" class="dossier-pane" aria-label="Prospect details"></section>
     </main>
+  </div>
+
+  <!-- Hosted Auth Modal -->
+  <div id="authModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="authHeading">
+    <div class="modal-sheet" style="max-width: 440px;">
+      <div class="wizard-top" style="margin-bottom: 14px;">
+        <h2 id="authHeading" class="scan-heading">Create free account</h2>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeAuthModal()">Close</button>
+      </div>
+      <div class="auth-tabs" role="tablist">
+        <button id="authTabSignup" type="button" class="auth-tab active" onclick="setAuthMode('signup')">Sign up</button>
+        <button id="authTabLogin" type="button" class="auth-tab" onclick="setAuthMode('login')">Sign in</button>
+      </div>
+      <div id="authMsg" class="auth-msg"></div>
+      <form id="authForm" class="auth-form">
+        <div id="authNameWrap" class="auth-field">
+          <label for="authNameInput">Name or studio (optional)</label>
+          <input id="authNameInput" class="field-input" type="text" placeholder="Your name or studio" autocomplete="name" />
+        </div>
+        <div class="auth-field">
+          <label for="authEmailInput">Email</label>
+          <input id="authEmailInput" class="field-input" type="email" placeholder="you@studio.dev" autocomplete="email" required />
+        </div>
+        <div class="auth-field">
+          <label for="authPasswordInput">Password</label>
+          <input id="authPasswordInput" class="field-input" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required />
+        </div>
+        <button id="authSubmitBtn" type="submit" class="btn btn-primary" style="margin-top: 6px; width: 100%; justify-content: center;">Create free account</button>
+      </form>
+    </div>
   </div>
 
   <!-- New Scan Launcher Sheet (asks what to scan before starting) -->
@@ -1799,6 +1956,7 @@ export function renderDashboardHtml(): string {
     function closeMenus() {
       document.getElementById('exportMenu').removeAttribute('open');
       document.getElementById('clearMenu').removeAttribute('open');
+      document.getElementById('accountMenu')?.removeAttribute('open');
     }
 
     async function api(path, options = {}) {
@@ -1807,20 +1965,44 @@ export function renderDashboardHtml(): string {
         ...options
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      if (!res.ok) {
+        if (res.status === 401 && data.authRequired) {
+          openAuthModal('signup', data.error);
+        }
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
       return data;
     }
 
     function syncTopbarControls() {
+      const hosted = Boolean(state.overview?.hostedMode);
+      const demo = Boolean(state.overview?.demoMode);
+      const user = state.overview?.user || null;
       const configured = Boolean(state.overview?.configured);
       const totalStored = state.overview?.stats?.total ?? 0;
       const showingEmptyCanvas = totalStored === 0 && !hasActiveFilters();
 
+      document.getElementById('demoBanner').classList.toggle('visible', demo);
+
       // Each action appears in exactly one place on screen at any time
-      document.getElementById('configBtn').classList.toggle('is-hidden', !configured);
-      document.getElementById('clearMenu').classList.toggle('is-hidden', totalStored === 0);
+      document.getElementById('configBtn').classList.toggle('is-hidden', !configured || demo);
+      document.getElementById('clearMenu').classList.toggle('is-hidden', totalStored === 0 || demo);
       document.getElementById('exportMenu').classList.toggle('is-hidden', totalStored === 0);
-      document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || showingEmptyCanvas);
+      document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || showingEmptyCanvas || demo);
+
+      document.getElementById('authSignInBtn').classList.toggle('is-hidden', !hosted || Boolean(user));
+      document.getElementById('authSignUpBtn').classList.toggle('is-hidden', !hosted || Boolean(user) || demo);
+      document.getElementById('accountMenu').classList.toggle('is-hidden', !hosted || !user);
+
+      if (user) {
+        const label = user.name || (user.email ? user.email.split('@')[0] : 'Account');
+        document.getElementById('accountSummaryBtn').textContent = label;
+        document.getElementById('accountEmailText').textContent = user.email || '';
+        const q = state.overview?.exaQuota;
+        document.getElementById('accountQuotaText').textContent = q
+          ? ('Exa AI scans: ' + q.remainingToday + '/' + q.dailyLimit + ' left today')
+          : 'Free sources unlimited';
+      }
     }
 
     function renderInboxTabs() {
@@ -2373,6 +2555,10 @@ export function renderDashboardHtml(): string {
     ];
 
     function openNewScanModal() {
+      if (state.overview?.demoMode) {
+        openAuthModal('signup', 'Create a free account to run live customer scans.');
+        return;
+      }
       if (!state.overview?.configured) {
         openConfigModal(0);
         return;
@@ -2460,12 +2646,26 @@ export function renderDashboardHtml(): string {
     function renderNewScanModal() {
       const totalStored = state.overview?.stats?.total ?? 0;
 
+      const exaQuota = state.overview?.exaQuota;
       const sourcePills = SCAN_SOURCE_ITEMS.map(item => {
         const isExaUnset = item.id === 'exa-buyers' && !state.overview?.exaConfigured;
-        const selected = !isExaUnset && scanDraft.selectedSourceIds.includes(item.id);
+        const isExaExhausted = item.id === 'exa-buyers' && exaQuota && !exaQuota.allowed;
+        const disabled = isExaUnset || isExaExhausted;
+        const selected = !disabled && scanDraft.selectedSourceIds.includes(item.id);
+        let label = item.label;
+        if (item.id === 'exa-buyers' && exaQuota) {
+          label = exaQuota.allowed
+            ? (item.label + ' (' + exaQuota.remainingToday + '/' + exaQuota.dailyLimit + ' today)')
+            : (item.label + ' (limit reached)');
+        }
+        const titleAttr = isExaUnset
+          ? 'disabled title="Set EXA_API_KEY in .env"'
+          : isExaExhausted
+            ? ('disabled title="' + esc(exaQuota.reason || 'Daily Exa limit reached') + '"')
+            : ('onclick="toggleScanDraftSource(\\'' + item.id + '\\')"');
         return '<button type="button" class="toggle-pill ' + (selected ? 'selected' : '') + '" ' +
-          (isExaUnset ? 'disabled title="Set EXA_API_KEY in .env"' : 'onclick="toggleScanDraftSource(\\'' + item.id + '\\')"') +
-          '>' + esc(item.label) + '</button>';
+          titleAttr +
+          '>' + esc(label) + '</button>';
       }).join('');
 
       const localSelected = scanDraft.selectedSourceIds.includes('local-business');
@@ -2848,9 +3048,15 @@ export function renderDashboardHtml(): string {
           body: JSON.stringify({ url, businessCategory, saveToDb: true })
         });
         if (res.lead) {
-          state.selectedId = res.lead.id;
-          showBanner(res.lead.title + ' — score ' + res.lead.score + '.');
-          await Promise.all([loadOverview(), loadLeads()]);
+          if (res.demoMode) {
+            state.selectedId = res.lead.id;
+            renderInspector(res.lead);
+            showBanner(res.lead.title + ' — score ' + res.lead.score + ' (sign up free to save leads).');
+          } else {
+            state.selectedId = res.lead.id;
+            showBanner(res.lead.title + ' — score ' + res.lead.score + '.');
+            await Promise.all([loadOverview(), loadLeads()]);
+          }
         } else {
           showBanner(res.qualification?.rejectionReason || 'No matching issues found.');
         }
@@ -2864,6 +3070,10 @@ export function renderDashboardHtml(): string {
     });
 
     function openConfigModal(initialStep = 0) {
+      if (state.overview?.demoMode) {
+        openAuthModal('signup', 'Create a free account to customize your profile.');
+        return;
+      }
       const cfg = JSON.parse(JSON.stringify(state.overview.config));
       const configured = Boolean(state.overview?.configured);
       if (cfg.profile.name === 'Your Name / Studio') cfg.profile.name = '';
@@ -3174,9 +3384,115 @@ export function renderDashboardHtml(): string {
       searchTimer = setTimeout(loadLeads, 200);
     });
 
-    (async () => {
+    let authMode = 'signup';
+    function setAuthMode(mode) {
+      authMode = mode === 'login' ? 'login' : 'signup';
+      document.getElementById('authHeading').textContent = authMode === 'signup' ? 'Create free account' : 'Sign in';
+      document.getElementById('authSubmitBtn').textContent = authMode === 'signup' ? 'Create free account' : 'Sign in';
+      document.getElementById('authTabSignup').classList.toggle('active', authMode === 'signup');
+      document.getElementById('authTabLogin').classList.toggle('active', authMode === 'login');
+      document.getElementById('authNameWrap').classList.toggle('is-hidden', authMode !== 'signup');
+      const msg = document.getElementById('authMsg');
+      msg.className = 'auth-msg';
+      msg.textContent = '';
+    }
+
+    function openAuthModal(mode = 'signup', note = '') {
+      setAuthMode(mode);
+      if (note) {
+        const msg = document.getElementById('authMsg');
+        msg.textContent = note;
+        msg.className = 'auth-msg visible';
+      }
+      document.getElementById('authModal').classList.add('open');
+      setTimeout(() => document.getElementById('authEmailInput')?.focus(), 40);
+    }
+
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.remove('open');
+    }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('authSubmitBtn');
+      const msg = document.getElementById('authMsg');
+      const email = document.getElementById('authEmailInput').value.trim();
+      const password = document.getElementById('authPasswordInput').value;
+      const name = document.getElementById('authNameInput').value.trim();
+
+      btn.disabled = true;
+      msg.className = 'auth-msg';
+      try {
+        const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(authMode === 'signup' ? { email, password, name } : { email, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Authentication failed');
+
+        if (data.needsEmailConfirmation) {
+          msg.textContent = data.message || 'Check your email to confirm your account, then sign in.';
+          msg.className = 'auth-msg visible';
+          setAuthMode('login');
+          msg.textContent = data.message || 'Check your email to confirm your account, then sign in.';
+          msg.className = 'auth-msg visible';
+          return;
+        }
+
+        closeAuthModal();
+        state.selectedId = null;
+        await loadOverview();
+        await loadLeads();
+        showBanner('Signed in as ' + (data.user?.email || email) + '.');
+        if (!state.overview?.configured) {
+          openConfigModal(0);
+        }
+      } catch (err) {
+        msg.textContent = err.message || 'Authentication failed';
+        msg.className = 'auth-msg visible is-error';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function logoutAccount() {
+      closeMenus();
+      await fetch('/api/auth/logout', { method: 'POST' });
+      state.selectedId = null;
       await loadOverview();
       await loadLeads();
+      showBanner('Signed out.');
+    }
+
+    async function consumeAuthRedirectHash() {
+      const hash = window.location.hash || '';
+      if (!hash.includes('access_token=')) return;
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token') || undefined;
+      if (!accessToken) return;
+      try {
+        await fetch('/api/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessToken, refreshToken })
+        });
+      } finally {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+
+    (async () => {
+      await consumeAuthRedirectHash();
+      await loadOverview();
+      await loadLeads();
+      const params = new URLSearchParams(window.location.search);
+      const authIntent = params.get('auth');
+      if (state.overview?.demoMode && (authIntent === 'login' || authIntent === 'signup')) {
+        openAuthModal(authIntent);
+      }
     })();
   </script>
 </body>

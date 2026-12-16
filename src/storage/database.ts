@@ -20,38 +20,15 @@ async function getSqlJs(): Promise<SqlJsStatic> {
   return sqlJsPromise;
 }
 
-export interface LeadQueryFilters {
-  status?: LeadStatus | 'all';
-  tier?: LeadTier | 'all';
-  customerType?: CustomerType | 'all';
-  sourceId?: string;
-  minScore?: number;
-  search?: string;
-  limit?: number;
-  offset?: number;
-}
+import {
+  computeLeadStats,
+  type LeadQueryFilters,
+  type LeadStats,
+  type LeadStore,
+  type ScanRunRecord
+} from './types.js';
 
-export interface LeadStats {
-  total: number;
-  hot: number;
-  warm: number;
-  cold: number;
-  byStatus: Record<LeadStatus, number>;
-  byCustomerType: Record<CustomerType, number>;
-  bySource: Record<string, number>;
-}
-
-export interface ScanRunRecord {
-  runId: string;
-  startedAt: string;
-  finishedAt: string;
-  totalFetched: number;
-  totalQualified: number;
-  totalRejected: number;
-  newLeads: number;
-  updatedLeads: number;
-  notifiedCount: number;
-}
+export type { LeadQueryFilters, LeadStats, LeadStore, ScanRunRecord };
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS leads (
@@ -144,7 +121,7 @@ function rowToLead(row: Record<string, unknown>): CustomerLead {
   };
 }
 
-export class PeepersDatabase {
+export class PeepersDatabase implements LeadStore {
   private readonly db: Database;
   private readonly filePath: string | null;
 
@@ -405,46 +382,7 @@ export class PeepersDatabase {
   }
 
   getStats(): LeadStats {
-    const leads = this.listLeads({ limit: 5000 });
-    const byStatus: Record<LeadStatus, number> = {
-      new: 0,
-      saved: 0,
-      contacted: 0,
-      replied: 0,
-      won: 0,
-      dismissed: 0
-    };
-    const byCustomerType: Record<CustomerType, number> = {
-      'smb-business': 0,
-      'founder-buyer': 0,
-      'paid-bounty': 0,
-      'product-audit': 0
-    };
-    const bySource: Record<string, number> = {};
-
-    let hot = 0;
-    let warm = 0;
-    let cold = 0;
-
-    for (const lead of leads) {
-      if (lead.tier === 'hot') hot++;
-      else if (lead.tier === 'warm') warm++;
-      else cold++;
-
-      byStatus[lead.status] = (byStatus[lead.status] ?? 0) + 1;
-      byCustomerType[lead.customerType] = (byCustomerType[lead.customerType] ?? 0) + 1;
-      bySource[lead.sourceId] = (bySource[lead.sourceId] ?? 0) + 1;
-    }
-
-    return {
-      total: leads.length,
-      hot,
-      warm,
-      cold,
-      byStatus,
-      byCustomerType,
-      bySource
-    };
+    return computeLeadStats(this.listLeads({ limit: 5000 }));
   }
 
   recordScanRun(summary: ScanRunSummary): void {
