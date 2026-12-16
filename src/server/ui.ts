@@ -2139,6 +2139,10 @@ export function renderDashboardHtml(): string {
           ? '<span class="budget-inline">' + esc(cleanBudget) + '</span>'
           : '';
         const sourceShort = SOURCE_SHORT_NAMES[lead.sourceId] || lead.sourceName;
+        const shortLoc = lead.location
+          ? lead.location.split(',').slice(-2).join(',').trim().slice(0, 28)
+          : '';
+        const sourceLabel = shortLoc ? (sourceShort + ' · ' + shortLoc) : sourceShort;
 
         return '<div class="ledger-row' + active + '" role="button" tabindex="0" onclick="selectLead(\\'' + esc(lead.id) + '\\')" onkeydown="if(event.key===\\'Enter\\'||event.key===\\' \\'){event.preventDefault();selectLead(\\'' + esc(lead.id) + '\\');}">' +
           '<div class="row-score tier-' + esc(lead.tier) + '">' + lead.score + '</div>' +
@@ -2146,7 +2150,7 @@ export function renderDashboardHtml(): string {
             '<h4 class="row-title">' + esc(lead.title) + '</h4>' +
             '<div class="row-foot">' +
               budgetEl +
-              '<span class="row-source">' + esc(sourceShort) + '</span>' +
+              '<span class="row-source">' + esc(sourceLabel) + '</span>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -2611,6 +2615,11 @@ export function renderDashboardHtml(): string {
       renderNewScanModal();
     }
 
+    function clearScanDraftCities() {
+      scanDraft.cities = [];
+      renderNewScanModal();
+    }
+
     function toggleScanDraftCategory(catId) {
       const idx = scanDraft.categories.indexOf(catId);
       if (idx >= 0) scanDraft.categories.splice(idx, 1);
@@ -2683,10 +2692,13 @@ export function renderDashboardHtml(): string {
         ).join('');
 
         localBlock =
-          '<div class="wizard-sublabel">City</div>' +
+          '<div class="wizard-sublabel" style="display:flex;align-items:center;justify-content:space-between;">' +
+            '<span>City' + (scanDraft.cities.length ? (' (' + esc(scanDraft.cities.join(', ')) + ')') : '') + '</span>' +
+            (scanDraft.cities.length ? '<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 10px;font-size:12.5px;" onclick="clearScanDraftCities()">Clear cities</button>' : '') +
+          '</div>' +
           '<div class="pill-cloud">' + cityPills + '</div>' +
           '<div class="inline-add">' +
-            '<input id="scanCityInput" class="field-input" type="text" placeholder="Type any city..." oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftCity();}" />' +
+            '<input id="scanCityInput" class="field-input" type="text" placeholder="Type any city or neighborhood..." oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftCity();}" />' +
             '<button type="button" class="btn" onclick="addScanDraftCity()">Add</button>' +
           '</div>' +
           '<div class="wizard-sublabel">Business types</div>' +
@@ -2915,9 +2927,9 @@ export function renderDashboardHtml(): string {
           actionBtn.textContent = ev.summary.totalQualified > 0 ? 'View prospects' : 'Close';
           actionBtn.className = 'btn btn-primary btn-sm';
           setScanButtonsBusy(false);
-          if (ev.summary.newLeads > 0) {
+          if (ev.summary.totalQualified > 0) {
             state.activeTab = 'inbox';
-            state.selectedId = null;
+            state.selectedId = ev.summary.leads?.[0]?.id || null;
           }
           await Promise.all([loadOverview(), loadLeads()]);
         } else if (ev.type === 'scan_error') {
@@ -3050,7 +3062,7 @@ export function renderDashboardHtml(): string {
         if (res.lead) {
           if (res.demoMode) {
             state.selectedId = res.lead.id;
-            renderInspector(res.lead);
+            renderDossier(res.lead);
             showBanner(res.lead.title + ' — score ' + res.lead.score + ' (sign up free to save leads).');
           } else {
             state.selectedId = res.lead.id;

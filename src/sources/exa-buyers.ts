@@ -245,15 +245,21 @@ export const exaBuyersSource: LeadSourcePlugin = {
     const all: RawCandidate[] = [];
 
     // 1. Semantic buyer-intent search with structured output (strictly following build-with-exa)
-    const buyerQuery = `recent posts from founders, startups, or business owners looking to hire a freelance ${skillsText} developer or agency for a project`;
-    context.logger(`[exa-buyers] Searching live web for ${skillsText} buyer requests...`);
+    const localCfg = context.config.sources.localBusiness;
+    const selectedCities =
+      localCfg.enabled && localCfg.locations.length > 0 ? localCfg.locations.slice(0, 3) : [];
+    const areaPhrase = selectedCities.length > 0 ? ` in ${selectedCities.join(' or ')}` : '';
+    const buyerQuery = `recent posts from founders, startups, or business owners${areaPhrase} looking to hire a freelance ${skillsText} developer or agency for a project`;
+    context.logger(
+      `[exa-buyers] Searching live web for ${skillsText} buyer requests${areaPhrase}...`
+    );
 
     const buyerResponse = await exa.search(
       buyerQuery,
       {
         type: 'auto',
         objective:
-          `Find real paying customers who need ${profile.expertise} (${skillsText}). ` +
+          `Find real paying customers${areaPhrase} who need ${profile.expertise} (${skillsText}). ` +
           'Rank recent posts from founders, small business owners, and companies commissioning freelance or agency project work first. ' +
           'Exclude full-time W2 job boards, recruiter listings, tutorials, and developers promoting their own services. ' +
           'Extract the customer need, stated budget if present, and any public contact info.',
@@ -274,78 +280,83 @@ export const exaBuyersSource: LeadSourcePlugin = {
     context.logger(`[exa-buyers] Extracted ${buyerCandidates.length} buyer-intent candidate(s).`);
     all.push(...buyerCandidates);
 
-    // 2. Semantic business discovery + live website audit when locations & categories are configured
-    const localCfg = context.config.sources.localBusiness;
+    // 2. Semantic business discovery + live website audit across ALL selected cities
     if (
       context.config.sources.exaBuyers.auditDiscoveredSites &&
-      localCfg.locations.length > 0 &&
+      selectedCities.length > 0 &&
       localCfg.categories.length > 0 &&
       !context.signal?.aborted
     ) {
-      const targetCity = localCfg.locations[0];
       const targetCats = localCfg.categories.slice(0, 2).join(' or ');
-      const bizQuery = `independent local ${targetCats} businesses in ${targetCity} official website`;
-      context.logger(`[exa-buyers] Discovering ${targetCats} business websites in ${targetCity}...`);
+      const perCityLimit = selectedCities.length > 1 ? 4 : 6;
 
-      try {
-        const bizResponse = await exa.search(
-          bizQuery,
-          {
-            type: 'auto',
-            objective:
-              `Find official websites of independent local ${targetCats} businesses in ${targetCity} so they can be audited for website, mobile, SEO, booking, or security gaps. ` +
-              'Rank individual business homepages first and exclude review directories, aggregators, and social media profiles.',
-            contents: { highlights: true }
-          },
-          { signal: context.signal }
-        );
+      for (const targetCity of selectedCities) {
+        if (context.signal?.aborted) break;
+        const bizQuery = `independent local ${targetCats} businesses in ${targetCity} official website`;
+        context.logger(`[exa-buyers] Discovering ${targetCats} business websites in ${targetCity}...`);
 
-        const businessUrls = Array.from(
-          new Set(
-            (bizResponse.results ?? [])
-              .map((r) => normalizeUrl(r.url))
-              .filter((u): u is string => Boolean(u && isLikelyBusinessHomepage(u)))
-          )
-        ).slice(0, 6);
+        try {
+          const bizResponse = await exa.search(
+            bizQuery,
+            {
+              type: 'auto',
+              objective:
+                `Find official websites of independent local ${targetCats} businesses in ${targetCity} so they can be audited for website, mobile, SEO, booking, or security gaps. ` +
+                'Rank individual business homepages first and exclude review directories, aggregators, and social media profiles.',
+              contents: { highlights: true }
+            },
+            { signal: context.signal }
+          );
 
-        if (businessUrls.length > 0) {
-          context.logger(`[exa-buyers] Auditing ${businessUrls.length} Exa-discovered business website(s)...`);
-          const audited = await mapWithConcurrency(businessUrls, 3, async (url): Promise<RawCandidate> => {
-            const audit = await auditWebsite(url, {
-              businessCategory: localCfg.categories[0],
-              timeoutMs: 7500,
-              signal: context.signal
+          const businessUrls = Array.from(
+            new Set(
+              (bizResponse.results ?? [])
+                .map((r) => normalizeUrl(r.url))
+                .filter((u): u is string => Boolean(u && isLikelyBusinessHomepage(u)))
+            )
+          ).slice(0, perCityLimit);
+
+          if (businessUrls.length > 0) {
+            context.logger(
+              `[exa-buyers] Auditing ${businessUrls.length} ${targetCity} business website(s)...`
+            );
+            const audited = await mapWithConcurrency(businessUrls, 3, async (url): Promise<RawCandidate> => {
+              const audit = await auditWebsite(url, {
+                businessCategory: localCfg.categories[0],
+                timeoutMs: 7500,
+                signal: context.signal
+              });
+              const hostname = new URL(url).hostname.replace(/^www\./, '');
+              const cleanedTitle = audit.title?.replace(/^https?:\/\//i, '').replace(/\/$/, '').trim();
+              const title =
+                cleanedTitle && cleanedTitle.toLowerCase() !== hostname.toLowerCase()
+                  ? `${hostname} — ${audit.title!.slice(0, 55)}`
+                  : hostname;
+              return {
+                sourceId: 'exa-buyers',
+                sourceName: 'Exa AI Search',
+                customerType: 'smb-business',
+                title,
+                description:
+                  audit.issues.length > 0
+                    ? `Local ${localCfg.categories[0]} in ${targetCity}. ${audit.issues.map((i) => i.label).join('; ')}.`
+                    : `Local ${localCfg.categories[0]} in ${targetCity}.`,
+                url: audit.finalUrl || url,
+                websiteUrl: audit.finalUrl || url,
+                location: targetCity,
+                category: localCfg.categories[0],
+                publishedAt: new Date().toISOString(),
+                audit,
+                contacts: { ...audit.contacts, location: targetCity },
+                tags: ['exa', 'local-smb', localCfg.categories[0], targetCity]
+              };
             });
-            const hostname = new URL(url).hostname.replace(/^www\./, '');
-            const cleanedTitle = audit.title?.replace(/^https?:\/\//i, '').replace(/\/$/, '').trim();
-            const title =
-              cleanedTitle && cleanedTitle.toLowerCase() !== hostname.toLowerCase()
-                ? `${hostname} — ${audit.title!.slice(0, 55)}`
-                : hostname;
-            return {
-              sourceId: 'exa-buyers',
-              sourceName: 'Exa AI Search',
-              customerType: 'smb-business',
-              title,
-              description:
-                audit.issues.length > 0
-                  ? `Local ${localCfg.categories[0]} in ${targetCity}. ${audit.issues.map((i) => i.label).join('; ')}.`
-                  : `Local ${localCfg.categories[0]} in ${targetCity}.`,
-              url: audit.finalUrl || url,
-              websiteUrl: audit.finalUrl || url,
-              location: targetCity,
-              category: localCfg.categories[0],
-              publishedAt: new Date().toISOString(),
-              audit,
-              contacts: { ...audit.contacts, location: targetCity },
-              tags: ['exa', 'local-smb', localCfg.categories[0], targetCity]
-            };
-          });
-          all.push(...audited);
+            all.push(...audited);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          context.logger(`[exa-buyers] Business website discovery skipped for ${targetCity}: ${msg}`);
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        context.logger(`[exa-buyers] Business website discovery skipped: ${msg}`);
       }
     }
 

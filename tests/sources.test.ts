@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { parseExaBuyerResponse } from '../src/sources/exa-buyers.js';
 import { parseGitHubBountyIssues } from '../src/sources/github-bounties.js';
 import { parseHnAlgoliaHits } from '../src/sources/hn-buyers.js';
-import { buildOsmCandidateFromElement, resolveOsmRules } from '../src/sources/local-business.js';
+import {
+  buildCandidateFromNominatimPoi,
+  buildOsmCandidateFromElement,
+  resolveOsmRules
+} from '../src/sources/local-business.js';
 import { parseRedditAtomFeed } from '../src/sources/reddit-buyers.js';
 import { parseRssOrAtomFeed } from '../src/sources/rss-signals.js';
 
@@ -32,6 +36,25 @@ describe('Free Customer Lead Source Parsers', () => {
     expect(candidate?.noWebsite).toBe(true);
     expect(candidate?.contacts?.phone).toBe('+1 512-555-0102');
     expect(candidate?.location).toContain('402 Congress Ave');
+
+    // Generic unnamed placeholder rejected; real Nominatim POI accepted with address
+    expect(buildCandidateFromNominatimPoi({ name: 'Dentist', osm_type: 'node', osm_id: 1 }, 'dentist', 'Austin')).toBeNull();
+    const nomCandidate = buildCandidateFromNominatimPoi(
+      {
+        name: 'Euro Dental Care',
+        osm_type: 'node',
+        osm_id: 4539399892,
+        address: { road: 'Road 14', suburb: 'Kallyanpur', city: 'Dhaka' },
+        extratags: { phone: '+880 1711-000000' }
+      },
+      'dentist',
+      'Dhaka'
+    );
+    expect(nomCandidate).not.toBeNull();
+    expect(nomCandidate?.title).toBe('Euro Dental Care (dentist)');
+    expect(nomCandidate?.location).toContain('Dhaka');
+    expect(nomCandidate?.noWebsite).toBe(true);
+    expect(nomCandidate?.contacts?.phone).toBe('+880 1711-000000');
   });
 
   it('parses Reddit public Atom XML feeds cleanly', () => {
