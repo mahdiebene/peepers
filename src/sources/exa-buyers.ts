@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import Exa from 'exa-js';
 import type {
   ContactInfo,
@@ -80,9 +81,141 @@ const AGGREGATOR_HOSTS = new Set([
   'fiverr.com'
 ]);
 
-export function resolveExaApiKey(config: PeepersConfig): string | undefined {
-  const envName = config.sources.exaBuyers?.apiKeyEnv || 'EXA_API_KEY';
-  return process.env[envName] || process.env.EXA_API_KEY || undefined;
+const keyCooldownUntil = new Map<string, number>();
+
+function hashKey(apiKey: string): string {
+  return crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+}
+
+function splitApiKeyList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[\r\n,;]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+export function resolveExaApiKeys(
+  config: PeepersConfig,
+  env: Record<string, string | undefined> = process.env
+): string[] {
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  const pushAll = (raw: string | undefined) => {
+    for (const key of splitApiKeyList(raw)) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        keys.push(key);
+      }
+    }
+  };
+
+  const configuredEnvName = config.sources.exaBuyers?.apiKeyEnv || 'EXA_API_KEY';
+  pushAll(env[configuredEnvName]);
+  pushAll(env.EXA_API_KEY);
+  pushAll(env.EXA_API_KEYS);
+  pushAll(env.EXA_API_KEY_FALLBACK);
+  for (let i = 1; i <= 10; i++) {
+    pushAll(env[`EXA_API_KEY_${i}`]);
+  }
+  return keys;
+}
+
+export function resolveExaApiKey(
+  config: PeepersConfig,
+  env: Record<string, string | undefined> = process.env
+): string | undefined {
+  return resolveExaApiKeys(config, env)[0];
+}
+
+export function resetExaKeyHealthForTests(): void {
+  keyCooldownUntil.clear();
+}
+
+function computeExaFailureCooldownMs(error: unknown): number {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  const status =
+    typeof error === 'object' && error !== null && 'statusCode' in error
+      ? Number((error as { statusCode?: unknown }).statusCode)
+      : typeof error === 'object' && error !== null && 'status' in error
+        ? Number((error as { status?: unknown }).status)
+        : 0;
+
+  if (
+    status === 401 ||
+    status === 402 ||
+    status === 403 ||
+    /401|402|403|unauthorized|invalid api key|insufficient|credit|quota|payment required|exhausted/.test(msg)
+  ) {
+    return 6 * 60 * 60 * 1000; // 6 hours for auth/exhausted credits
+  }
+  if (status === 429 || /429|rate limit|too many requests/.test(msg)) {
+    return 15 * 60 * 1000; // 15 minutes for rate limiting
+  }
+  return 2 * 60 * 1000; // 2 minutes for transient network/5xx errors
+}
+
+export async function runWithExaFallback<T>(
+  keys: string[],
+  runner: (apiKey: string, slot: number) => Promise<T>,
+  options?: {
+    logger?: (message: string) => void;
+    signal?: AbortSignal;
+    nowMs?: () => number;
+  }
+): Promise<T> {
+  if (keys.length === 0) {
+    throw new Error('No Exa API keys configured.');
+  }
+
+  const now = (options?.nowMs ?? Date.now)();
+  const indexed = keys.map((key, idx) => ({
+    key,
+    slot: idx + 1,
+    hash: hashKey(key),
+    cooldownUntil: keyCooldownUntil.get(hashKey(key)) ?? 0
+  }));
+
+  const healthy = indexed.filter((item) => item.cooldownUntil <= now);
+  const cooling = indexed
+    .filter((item) => item.cooldownUntil > now)
+    .sort((a, b) => a.cooldownUntil - b.cooldownUntil);
+  const ordered = [...healthy, ...cooling];
+
+  let lastError: unknown;
+  for (let i = 0; i < ordered.length; i++) {
+    if (options?.signal?.aborted) {
+      throw new Error('Scan aborted');
+    }
+    const candidate = ordered[i];
+    try {
+      const result = await runner(candidate.key, candidate.slot);
+      keyCooldownUntil.delete(candidate.hash);
+      return result;
+    } catch (err) {
+      if (options?.signal?.aborted) {
+        throw err;
+      }
+      lastError = err;
+      const cooldownMs = computeExaFailureCooldownMs(err);
+      keyCooldownUntil.set(candidate.hash, (options?.nowMs ?? Date.now)() + cooldownMs);
+
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const next = ordered[i + 1];
+      if (next) {
+        options?.logger?.(
+          `[exa-buyers] Key #${candidate.slot}/${keys.length} failed (${errMsg.slice(0, 90)}), falling back to key #${next.slot}/${keys.length}...`
+        );
+      }
+    }
+  }
+
+  const finalMsg = lastError instanceof Error ? lastError.message : String(lastError ?? 'Unknown Exa error');
+  throw new Error(
+    keys.length > 1
+      ? `All ${keys.length} Exa API keys failed (last error: ${finalMsg})`
+      : finalMsg
+  );
 }
 
 function parseStructuredCustomers(content: string | Record<string, unknown> | undefined): ExaStructuredCustomer[] {
@@ -236,10 +369,9 @@ export const exaBuyersSource: LeadSourcePlugin = {
     return Boolean(config.sources.exaBuyers?.enabled && resolveExaApiKey(config));
   },
   async collect(context: LeadSourceContext): Promise<RawCandidate[]> {
-    const apiKey = resolveExaApiKey(context.config);
-    if (!apiKey) return [];
+    const apiKeys = resolveExaApiKeys(context.config);
+    if (apiKeys.length === 0) return [];
 
-    const exa = new Exa(apiKey);
     const profile = context.config.profile;
     const skillsText = profile.skills.slice(0, 4).join(', ') || profile.expertise;
     const all: RawCandidate[] = [];
@@ -254,23 +386,30 @@ export const exaBuyersSource: LeadSourcePlugin = {
       `[exa-buyers] Searching live web for ${skillsText} buyer requests${areaPhrase}...`
     );
 
-    const buyerResponse = await exa.search(
-      buyerQuery,
-      {
-        type: 'auto',
-        objective:
-          `Find real paying customers${areaPhrase} who need ${profile.expertise} (${skillsText}). ` +
-          'Rank recent posts from founders, small business owners, and companies commissioning freelance or agency project work first. ' +
-          'Exclude full-time W2 job boards, recruiter listings, tutorials, and developers promoting their own services. ' +
-          'Extract the customer need, stated budget if present, and any public contact info.',
-        systemPrompt:
-          'Include a result only when the page shows a real buyer, founder, or business owner looking to hire or pay for freelance/agency development or technical help. ' +
-          'Drop full-time W2 employment posts, ATS job boards (Greenhouse, Lever, Ashby, Workday), recruiters, blog tutorials, and [For Hire] developer self-promotion. ' +
-          'Omit budget and contact when not explicitly verified on the page; never fabricate values.',
-        outputSchema: BUYER_OUTPUT_SCHEMA,
-        contents: { highlights: true }
+    const buyerResponse = await runWithExaFallback(
+      apiKeys,
+      async (apiKey) => {
+        const exa = new Exa(apiKey);
+        return exa.search(
+          buyerQuery,
+          {
+            type: 'auto',
+            objective:
+              `Find real paying customers${areaPhrase} who need ${profile.expertise} (${skillsText}). ` +
+              'Rank recent posts from founders, small business owners, and companies commissioning freelance or agency project work first. ' +
+              'Exclude full-time W2 job boards, recruiter listings, tutorials, and developers promoting their own services. ' +
+              'Extract the customer need, stated budget if present, and any public contact info.',
+            systemPrompt:
+              'Include a result only when the page shows a real buyer, founder, or business owner looking to hire or pay for freelance/agency development or technical help. ' +
+              'Drop full-time W2 employment posts, ATS job boards (Greenhouse, Lever, Ashby, Workday), recruiters, blog tutorials, and [For Hire] developer self-promotion. ' +
+              'Omit budget and contact when not explicitly verified on the page; never fabricate values.',
+            outputSchema: BUYER_OUTPUT_SCHEMA,
+            contents: { highlights: true }
+          },
+          { signal: context.signal }
+        );
       },
-      { signal: context.signal }
+      { logger: context.logger, signal: context.signal }
     );
 
     const buyerCandidates = parseExaBuyerResponse(
@@ -296,16 +435,23 @@ export const exaBuyersSource: LeadSourcePlugin = {
         context.logger(`[exa-buyers] Discovering ${targetCats} business websites in ${targetCity}...`);
 
         try {
-          const bizResponse = await exa.search(
-            bizQuery,
-            {
-              type: 'auto',
-              objective:
-                `Find official websites of independent local ${targetCats} businesses in ${targetCity} so they can be audited for website, mobile, SEO, booking, or security gaps. ` +
-                'Rank individual business homepages first and exclude review directories, aggregators, and social media profiles.',
-              contents: { highlights: true }
+          const bizResponse = await runWithExaFallback(
+            apiKeys,
+            async (apiKey) => {
+              const exa = new Exa(apiKey);
+              return exa.search(
+                bizQuery,
+                {
+                  type: 'auto',
+                  objective:
+                    `Find official websites of independent local ${targetCats} businesses in ${targetCity} so they can be audited for website, mobile, SEO, booking, or security gaps. ` +
+                    'Rank individual business homepages first and exclude review directories, aggregators, and social media profiles.',
+                  contents: { highlights: true }
+                },
+                { signal: context.signal }
+              );
             },
-            { signal: context.signal }
+            { logger: context.logger, signal: context.signal }
           );
 
           const businessUrls = Array.from(

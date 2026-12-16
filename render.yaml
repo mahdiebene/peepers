@@ -18,6 +18,8 @@ services:
         sync: false
       - key: EXA_API_KEY
         sync: false
+      - key: EXA_API_KEYS
+        sync: false
       - key: EXA_DAILY_USER_LIMIT
         value: "3"
       - key: EXA_DAILY_GLOBAL_LIMIT

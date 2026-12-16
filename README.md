@@ -48,7 +48,7 @@ node dist/cli.js watch [--interval 360]       # Continuous scheduled scans
 
 Copy `.env.example` to `.env` if you want optional integrations:
 
-- `EXA_API_KEY` — Enables Exa AI live buyer & business search.
+- `EXA_API_KEY` — Enables Exa AI live buyer & business search. Add fallback keys via comma-separated `EXA_API_KEYS=key1,key2,key3` or `EXA_API_KEY_2`, `EXA_API_KEY_3`, etc.
 - `GEMINI_API_KEY` / `GROQ_API_KEY` — Optional free-tier AI pitch refinement (or local Ollama).
 - `PEEPERS_DISCORD_WEBHOOK`, `PEEPERS_SLACK_WEBHOOK`, `PEEPERS_TELEGRAM_BOT_TOKEN` — Optional scan alerts.
 - `PEEPERS_DB_PATH`, `PEEPERS_CONFIG_PATH` — Custom storage paths (for persistent disks).

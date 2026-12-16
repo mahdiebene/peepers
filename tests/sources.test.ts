@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseExaBuyerResponse } from '../src/sources/exa-buyers.js';
+import { buildConfigFromPreset } from '../src/config/presets.js';
+import {
+  parseExaBuyerResponse,
+  resetExaKeyHealthForTests,
+  resolveExaApiKeys,
+  runWithExaFallback
+} from '../src/sources/exa-buyers.js';
 import { parseGitHubBountyIssues } from '../src/sources/github-bounties.js';
 import { parseHnAlgoliaHits } from '../src/sources/hn-buyers.js';
 import {
@@ -192,5 +198,58 @@ describe('Free Customer Lead Source Parsers', () => {
     expect(items).toHaveLength(1);
     expect(items[0].url).toBe('https://community.example/post/42');
     expect(items[0].description).toContain('$1,200');
+  });
+
+  it('resolves multiple Exa API keys in priority order and automatically fails over on key errors', async () => {
+    resetExaKeyHealthForTests();
+    const cfg = buildConfigFromPreset('web-dev');
+    const keys = resolveExaApiKeys(cfg, {
+      EXA_API_KEY: 'key-primary, key-inline-2',
+      EXA_API_KEYS: 'key-inline-2,key-list-3',
+      EXA_API_KEY_FALLBACK: 'key-fallback-4',
+      EXA_API_KEY_2: 'key-numbered-5'
+    });
+    expect(keys).toEqual([
+      'key-primary',
+      'key-inline-2',
+      'key-list-3',
+      'key-fallback-4',
+      'key-numbered-5'
+    ]);
+
+    const logs: string[] = [];
+    const triedFirstRun: string[] = [];
+    const result1 = await runWithExaFallback(
+      ['secret-key-alpha', 'secret-key-beta', 'secret-key-gamma'],
+      async (apiKey) => {
+        triedFirstRun.push(apiKey);
+        if (apiKey === 'secret-key-alpha') {
+          throw new Error('HTTP 402 Payment Required: insufficient credits');
+        }
+        return `ok:${apiKey}`;
+      },
+      { logger: (m) => logs.push(m), nowMs: () => 1_000_000 }
+    );
+
+    expect(result1).toBe('ok:secret-key-beta');
+    expect(triedFirstRun).toEqual(['secret-key-alpha', 'secret-key-beta']);
+    expect(logs.join('\n')).toContain('falling back to key #2/3');
+    // Never leak raw secret keys into logs
+    expect(logs.join('\n')).not.toContain('secret-key-alpha');
+    expect(logs.join('\n')).not.toContain('secret-key-beta');
+
+    // Next call within cooldown skips dead key #1 and goes straight to healthy key #2
+    const triedSecondRun: string[] = [];
+    const result2 = await runWithExaFallback(
+      ['secret-key-alpha', 'secret-key-beta', 'secret-key-gamma'],
+      async (apiKey) => {
+        triedSecondRun.push(apiKey);
+        return `ok:${apiKey}`;
+      },
+      { nowMs: () => 1_005_000 }
+    );
+    expect(result2).toBe('ok:secret-key-beta');
+    expect(triedSecondRun).toEqual(['secret-key-beta']);
+    resetExaKeyHealthForTests();
   });
 });
