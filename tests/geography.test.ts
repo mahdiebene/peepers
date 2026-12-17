@@ -50,6 +50,12 @@ describe('place selection and membership', () => {
     ('rejects insufficient or contradictory evidence %o', addr => {
       expect(verifyPosition(area, 23.76, 90.43, addr)).toBeNull();
     });
+  it('rejects contradictory addresses even when another administrative level has the same name', () => {
+    expect(verifyPosition(area, 23.76, 90.43, {suburb:'Rampura', city_district:'Banasree'})).toBeNull();
+    const city = resolveArea('Springfield, Illinois, USA', [town]);
+    expect(verifyPosition(city,4,4,{ 'addr:state':'IL' })).toBeTruthy();
+    expect(verifyPosition(city,4,4,{ 'addr:state':'Missouri' })).toBeNull();
+  });
   it('handles polygon holes, islands, invalid coordinates and boundary precedence', () => {
     const a = resolveArea('Springfield, Illinois', [town]);
     expect(verifyPosition(a, 4, 4, {})?.method).toBe('boundary');

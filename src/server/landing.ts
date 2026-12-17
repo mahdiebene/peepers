@@ -464,6 +464,16 @@ export function renderLandingHtml(): string {
     #homeLocal label { display: grid; gap: 6px; font-size: 13px; color: #d1d6e0; }
     #homeLocal input, #homeLocal select { min-width: 0; width: 100%; border-radius: 13px; padding: 12px 14px; font-size: 16px; color-scheme: dark; }
     #homeLocal option { color: #f2f3f6; background: #282b36; }
+    @supports (appearance: base-select) {
+      #homeLocal select, #homeLocal select::picker(select) { appearance: base-select; }
+      #homeLocal select::picker(select) { max-height: 40dvh; padding: 6px; margin-block: 5px; background: #282b36;
+        border: 1px solid #ffffff30; border-radius: 15px; box-shadow: 0 12px 36px #10121655; scrollbar-width: thin; }
+      #homeLocal select:open::picker(select) { animation: revealTool .2s ease-out; }
+      #homeLocal option { padding: 10px 12px; font: 500 14px var(--font-sans); border-radius: 10px; }
+      #homeLocal option:is(:hover,:checked,:focus) { background: #424652; }
+      #homeLocal option::checkmark { order: 1; margin-left: auto; color: #ff855e; }
+    }
+    #homeLocal select, #homeLocal option { cursor: pointer; }
     #homeLocal button { min-height: 45px; margin-top: 3px; }
     .try-score { position: relative; border-radius: 50%; width: 60px; height: 60px; background: #171920; color: white; }
     .try-score-tier { color: #ff976e; text-transform: none; font-size: 11px; font-weight: 600; }

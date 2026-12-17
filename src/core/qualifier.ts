@@ -279,7 +279,7 @@ export function qualifyCandidate(
 
     if (candidate.noWebsite) {
       painPoints.push('No website listed on OpenStreetMap / public directory');
-      buyerSignals.push('Real local business without web presence');
+      buyerSignals.push('Business listing has no website link');
       hitCategories.push('no-website');
       score += targetCategories.has('no-website') ? 58 : 30;
     }

@@ -44,6 +44,8 @@ function parentNames(a: Address, level: string) {
     if (levels.includes(key) || key === 'country_code') names.add(normalizePlace(value));
     if (key.startsWith('ISO3166-2-')) names.add(normalizePlace(value.split('-').pop()));
   }
+  if (names.has('us')) names.add('usa');
+  if (names.has('gb')) names.add('uk');
   return names;
 }
 
@@ -120,11 +122,21 @@ export function verifyPosition(area: Area, latitude: unknown, longitude: unknown
   const country = [area.address.country, area.address.country_code].map(v => normalizePlace(v)).filter(Boolean);
   const values = (keys: string[]) => keys.map(k => normalizePlace(addr[k] ?? addr['addr:' + k])).filter(Boolean);
   if (country.length && values(['country', 'country_code']).some(c => !country.includes(c))) return null;
+  if ((local || city) && area.address.state) {
+    const region = new Set([normalizePlace(area.address.state)]);
+    for (const [key, code] of Object.entries(area.address)) {
+      if (key.startsWith('ISO3166-2-')) region.add(normalizePlace(code.split('-').pop()));
+    }
+    if (values(['state']).some(state => !region.has(state))) return null;
+  }
   if (local || city) {
     const town = city ? area.names : new Set(cities.map(k => normalizePlace(area.address[k])).filter(Boolean));
     if (town.size && values(['city', 'town', 'village']).some(c => !town.has(c))) return null;
   }
   if (area.polygons.length) return inside(area, lon, lat) ? { method: 'boundary' as const, lat, lon } : null;
+  // A conflicting field at the requested level cannot be overridden by another level.
+  const levelNames = values([area.level]);
+  if (levelNames.length && !levelNames.every(v => area.names.has(v))) return null;
   return values(keys).some(v => area.names.has(v)) ? { method: 'address' as const, lat, lon } : null;
 }
 
@@ -132,6 +144,7 @@ export function verifyPosition(area: Area, latitude: unknown, longitude: unknown
 const cache = new Map<string, { expires: number; result: Promise<string> }>();
 let queue = Promise.resolve();
 let nextRequest = 0;
+let queued = 0;
 export async function nominatim<T>(params: Record<string,string>, signal?: AbortSignal): Promise<T[]> {
   const url = new URL(process.env.PEEPERS_NOMINATIM_URL || 'https://nominatim.openstreetmap.org/search');
   url.search = new URLSearchParams({ format: 'jsonv2', addressdetails: '1', 'accept-language': 'en', ...params }).toString();
@@ -139,6 +152,8 @@ export async function nominatim<T>(params: Record<string,string>, signal?: Abort
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return JSON.parse(await cached.result);
   if (signal?.aborted) throw new Error('Search stopped.');
+  if (queued >= 10) throw new Error('Map service is busy. Try again in a moment.');
+  queued++;
   const result = queue.then(async () => {
     await sleep(Math.max(0, nextRequest - Date.now()));
     nextRequest = Date.now() + 1100;
@@ -146,7 +161,7 @@ export async function nominatim<T>(params: Record<string,string>, signal?: Abort
     if (!res.ok || !Array.isArray(JSON.parse(res.text))) throw new Error('Map service unavailable.');
     return res.text;
   });
-  queue = result.then(() => {}, () => { cache.delete(key); });
+  queue = result.then(() => {}, () => { cache.delete(key); }).finally(() => { queued--; });
   if (cache.size >= 32) cache.delete(cache.keys().next().value!);
   cache.set(key, { expires: Date.now() + 900000, result });
   try { return JSON.parse(await result); }
@@ -154,6 +169,9 @@ export async function nominatim<T>(params: Record<string,string>, signal?: Abort
 }
 
 export async function geocodeLocation(location: string, signal?: AbortSignal) {
+  if (!location.trim() || location.length > 160 || location.includes(';')) {
+    throw new LocationError('Enter one location using commas between place names.');
+  }
   const places = await nominatim<Place>({
     q: location, limit: '8', namedetails: '1', polygon_geojson: '1'
   }, signal);

@@ -1846,7 +1846,10 @@ export function renderDashboardHtml(): string {
     .place-controls { align-items: end; }
     .place-controls button { min-height: 45px; }
     .place-caption { font-size: 14px; margin: 16px 0; }
-    .place-caption:last-child { color: var(--ink-muted); font-size: 12.5px; margin-bottom: 0; }
+    #placeFinder .modal-sheet > .place-caption:last-child { color: var(--ink-muted); font-size: 12.5px; margin-bottom: 0; }
+    .notice-bar.is-error button { color: inherit; }
+    .ledger-empty { display: grid; justify-items: center; gap: 10px; }
+    .ledger-empty .btn { margin: 0; }
     .place-item { padding: 16px 0; grid-template-columns: 1fr auto; align-items: center; gap: 4px 14px; }
     .place-item span { font-size: 14px; }
     .place-item div { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 8px; }
@@ -1904,7 +1907,7 @@ export function renderDashboardHtml(): string {
     @media (max-width: 640px) {
       .topbar-actions { width: auto; flex: 1 1 auto; justify-content: flex-end; }
       .topbar-actions .btn { min-height: 38px; }
-      .topbar-actions .export-popover { position: fixed; top: auto; right: 12px; left: auto; }
+      .topbar-actions .export-popover { position: fixed; top: 100%; right: 12px; left: auto; }
       #clearMenu .export-popover { right: 12px; left: auto; }
       .demo-bar { gap: 4px; padding-block: 5px; }
       .ribbon { padding-block: 8px; }
@@ -2079,7 +2082,7 @@ export function renderDashboardHtml(): string {
             id="searchInput"
             class="field-input"
             type="search"
-            placeholder="Search prospects, skills or notes"
+            placeholder="Filter prospects, skills or notes"
             aria-label="Search prospects"
           />
           </label>
@@ -2273,11 +2276,18 @@ export function renderDashboardHtml(): string {
     for (const c of BUSINESS_CATEGORIES) placeCategory.add(new Option(c.label, c.id));
     placeCategory.value = 'restaurant';
     let lookup;
+    let pendingLocalSearch;
     function toggleAudit(button) {
       const expanded = button.closest('.ribbon').classList.toggle('expanded');
       button.setAttribute('aria-expanded', String(expanded));
       button.textContent = expanded ? 'Close' : 'Check site';
       if (expanded) document.getElementById('auditUrlInput').focus();
+    }
+
+    function searchAsLocation() {
+      clearPlaceResults();
+      placeInput.value = searchInput.value.trim();
+      openPlaceFinder();
     }
 
     function openPlaceFinder() {
@@ -2290,6 +2300,10 @@ export function renderDashboardHtml(): string {
       placeResults.replaceChildren();
     }
     function closePlaceFinder() {
+      if (!finder.classList.contains('open')) return;
+      if (new URLSearchParams(location.search).has('location') || new URLSearchParams(location.search).has('finder')) {
+        history.replaceState(null, '', location.pathname);
+      }
       clearPlaceResults();
       finder.classList.remove('open');
     }
@@ -2306,18 +2320,26 @@ export function renderDashboardHtml(): string {
       try {
         const data = await api('/api/local-search?' + new URLSearchParams({ location, category }), { signal });
         if (signal.aborted) return;
-        const proof = data.method === 'boundary' ? 'Inside the mapped boundary' : 'Exact address matches';
+        const proof = data.method === 'boundary' ? 'Inside the mapped boundary' : 'Matching local address';
         placeResults.innerHTML = '<p class="place-caption"><strong>' + esc(data.label) + '</strong><br>' +
           (data.businesses.length ? data.businesses.length + ' shown &middot; ' + proof :
             'No verified matches. Try a different business type or check the location.') + '</p>';
-        if (data.businesses.length && !state.overview?.demoMode && state.overview?.configured) {
+        if (data.businesses.length && state.overview) {
           const scan = document.createElement('button');
           scan.className = 'btn btn-primary btn-sm';
-          scan.textContent = 'Scan this area for leads';
+          scan.textContent = state.overview.demoMode ? 'Sign in to save leads' :
+            state.overview.configured ? 'Scan this area for leads' : 'Set up a local scan';
           scan.disabled = liveScan.running;
           scan.onclick = () => {
             closePlaceFinder();
-            triggerScan({ sources: ['local-business'], cities: [location], categories: [category] });
+            if (state.overview.demoMode) {
+              openAuthModal('login', 'Sign in to run a local scan and save matching prospects.');
+              pendingLocalSearch = { location, category };
+            } else if (!state.overview.configured) {
+              openConfigModal(0, { location, category });
+            } else {
+              triggerScan({ sources: ['local-business'], cities: [location], categories: [category] });
+            }
           };
           placeResults.append(scan);
         }
@@ -2340,7 +2362,15 @@ export function renderDashboardHtml(): string {
       }
     });
 
+    function scopeKey() {
+      return 'peepers-area-' + (state.overview?.user?.id || 'local');
+    }
+
     function setAreaScope(runId, label) {
+      try {
+        if (runId) sessionStorage.setItem(scopeKey(), JSON.stringify({ runId, label }));
+        else sessionStorage.removeItem(scopeKey());
+      } catch {}
       state.areaRun = runId;
       document.getElementById('areaScope').hidden = !runId;
       document.getElementById('areaText').textContent = label || '';
@@ -2438,19 +2468,34 @@ export function renderDashboardHtml(): string {
       document.getElementById('accountMenu')?.removeAttribute('open');
     }
 
+    // Only replay idempotent workspace reads after a transient network or proxy failure.
+    async function workspaceRead(path) {
+      try {
+        return await api(path);
+      } catch (error) {
+        if (!error.transient && !(error instanceof TypeError)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 550));
+        return api(path);
+      }
+    }
+
     async function api(path, options = {}) {
       const res = await fetch(path, {
         headers: { 'Content-Type': 'application/json' },
         ...options
       });
       const data = await res.json().catch(() => {
-        throw new Error('Peepers is unavailable right now. Please retry in a moment.');
+        const error = new Error('Peepers is unavailable right now. Please retry in a moment.');
+        error.transient = res.ok || res.status >= 500;
+        throw error;
       });
       if (!res.ok) {
         if (res.status === 401 && data.authRequired) {
           openAuthModal('signup', data.error);
         }
-        throw new Error(data.error || ('HTTP ' + res.status));
+        const error = new Error(data.error || ('HTTP ' + res.status));
+        error.transient = res.status >= 500;
+        throw error;
       }
       return data;
     }
@@ -2555,7 +2600,7 @@ export function renderDashboardHtml(): string {
     let overviewRequest = 0;
     async function loadOverview() {
       const request = ++overviewRequest;
-      const overview = await api('/api/overview');
+      const overview = await workspaceRead('/api/overview');
       if (request !== overviewRequest) return;
       if (state.overview && state.overview.user?.id !== overview.user?.id) resetWorkspaceView();
       state.overview = overview;
@@ -2594,7 +2639,7 @@ export function renderDashboardHtml(): string {
       params.set('statuses', stages[state.activeTab]);
       list.setAttribute('aria-busy', 'true');
       try {
-        const data = await api('/api/leads?' + params);
+        const data = await workspaceRead('/api/leads?' + params);
         if (request !== listRequest) return;
         if (offset && !data.leads.length) return loadLeads(Math.max(0, offset - pageSize));
         const previousId = state.selectedId;
@@ -2619,7 +2664,11 @@ export function renderDashboardHtml(): string {
       } catch (error) {
         if (request === listRequest) {
           reportError(error);
-          list.innerHTML = '<div class="ledger-empty"><button class="btn btn-sm" onclick="loadLeads()">Retry</button></div>';
+          closeDetail(false);
+          workbench.classList.remove('is-empty');
+          document.getElementById('inspector').replaceChildren();
+          document.getElementById('pageControls').hidden = true;
+          list.innerHTML = '<div class="ledger-empty"><button class="btn btn-sm" onclick="hideBanner(); loadLeads()">Retry</button></div>';
         }
       } finally {
         if (request === listRequest) list.removeAttribute('aria-busy');
@@ -2634,14 +2683,18 @@ export function renderDashboardHtml(): string {
     function renderLedger() {
       const el = document.getElementById('leadList');
       if (state.leads.length === 0) {
-        const msg = hasActiveFilters()
+        const msg = state.areaRun
+          ? 'No matching prospects in this area.'
+          : hasActiveFilters()
           ? 'No matches.'
           : state.activeTab === 'inbox'
             ? 'Inbox is clear.'
             : 'Nothing here yet.';
         const reset = searchInput.value.trim() || tierFilter.value || sourceFilter.value
           ? '<button class="btn btn-sm" onclick="resetFilters();loadLeads()">Clear filters</button>' : '';
-        el.innerHTML = '<div class="ledger-empty">' + msg + reset + '</div>';
+        el.innerHTML = '<div class="ledger-empty">' + msg + reset +
+          (searchInput.value.trim() ? '<button class="btn btn-sm" onclick="searchAsLocation()">Search as a location</button>' : '') +
+          '</div>';
         return;
       }
 
@@ -3327,6 +3380,8 @@ export function renderDashboardHtml(): string {
       let missingHint = '';
       if (scanDraft.selectedSourceIds.length === 0) {
         missingHint = 'Pick at least one source';
+      } else if (localSelected && (typedCity || scanDraft.cities.join('')).includes(';')) {
+        missingHint = 'Separate place names with commas';
       } else if (localSelected && scanDraft.cities.length === 0 && !typedCity) {
         missingHint = 'Enter a location';
       } else if (localSelected && scanDraft.categories.length === 0) {
@@ -3364,6 +3419,11 @@ export function renderDashboardHtml(): string {
         return;
       }
 
+      if (scanDraft.selectedSourceIds.includes('local-business') && scanDraft.cities.some(city => city.includes(';'))) {
+        syncNewScanFooter();
+        document.getElementById('scanCityInput')?.focus();
+        return;
+      }
       if (scanDraft.clearFirst && !confirm('Delete all prospects and scan history before starting? This cannot be undone.')) return;
       const opts = {
         sources: [...scanDraft.selectedSourceIds],
@@ -3449,6 +3509,8 @@ export function renderDashboardHtml(): string {
           closeDetail(false);
           setAreaScope(localOnly ? ev.runId : null, areaLabel);
           if (localOnly) {
+            placeInput.value = areaLabel;
+            if (scanOptions?.categories?.length === 1) placeCategory.value = scanOptions.categories[0];
             resetFilters();
             state.activeTab = 'all';
             state.selectedId = null;
@@ -3711,7 +3773,7 @@ export function renderDashboardHtml(): string {
       }
     });
 
-    function openConfigModal(initialStep = 0) {
+    function openConfigModal(initialStep = 0, localPreset = null) {
       if (state.overview?.demoMode) {
         openAuthModal('signup', 'Create a free account to customize your profile.');
         return;
@@ -3723,6 +3785,18 @@ export function renderDashboardHtml(): string {
       cfg.sources.rssSignals ??= { enabled: false, feeds: [], maxAgeDays: 7 };
       if (!configured) {
         cfg.sources.localBusiness.locations = [];
+        cfg.sources.localBusiness.enabled = false;
+      }
+      state.localPreset = localPreset;
+      if (localPreset) {
+        cfg.sources.localBusiness.enabled = true;
+        cfg.sources.localBusiness.locations = [localPreset.location];
+        cfg.sources.localBusiness.categories = [localPreset.category];
+      }
+      if (cfg.sources.localBusiness.enabled && cfg.sources.localBusiness.locations.length) {
+        for (const source of WIZARD_SOURCES) {
+          if (source.key !== 'localBusiness' && cfg.sources[source.key]) cfg.sources[source.key].enabled = false;
+        }
       }
       document.getElementById('wizardBody').replaceChildren();
       state.draftConfig = cfg;
@@ -3798,6 +3872,13 @@ export function renderDashboardHtml(): string {
         if (document.getElementById('customSkillInput')?.value.trim()) addCustomSkill();
         const sources = state.draftConfig.sources;
         if (pendingCity) sources.localBusiness.locations = [pendingCity];
+        if (state.wizardStep === 2 && sources.localBusiness.enabled) {
+          const local = sources.localBusiness;
+          if (!local.locations.length || !local.categories.length || local.locations.some(place => place.includes(';'))) {
+            document.getElementById('profileError').textContent = 'Choose a business type and enter a location using commas.';
+            return;
+          }
+        }
         if (pendingDomain && !sources.domainAudit.domains.includes(pendingDomain)) {
           sources.domainAudit.domains.push(pendingDomain);
         }
@@ -3816,7 +3897,7 @@ export function renderDashboardHtml(): string {
       state.draftConfig.profile.skills = [...preset.skills];
       state.draftConfig.profile.includeKeywords = [...preset.includeKeywords];
       state.draftConfig.profile.targetAuditCategories = [...preset.targetAuditCategories];
-      state.draftConfig.sources.localBusiness.categories = preset.recommendedBusinessCategories.slice(0, 3);
+      if (!state.localPreset) state.draftConfig.sources.localBusiness.categories = preset.recommendedBusinessCategories.slice(0, 3);
       state.draftConfig.sources.redditBuyers.subreddits = [...preset.recommendedSubreddits];
       state.draftConfig.sources.hnBuyers.queries = [...preset.recommendedHnQueries];
       state.draftConfig.sources.githubBounties.languages = [...preset.recommendedGithubLanguages];
@@ -4166,6 +4247,7 @@ export function renderDashboardHtml(): string {
     }
 
     function openAuthModal(mode = 'signup', note = '') {
+      pendingLocalSearch = null;
       setAuthMode(mode);
       if (note) {
         const msg = document.getElementById('authMsg');
@@ -4213,8 +4295,15 @@ export function renderDashboardHtml(): string {
         await loadOverview();
         await loadLeads();
         showBanner('Signed in as ' + (data.user?.email || email) + '.');
+        const pending = pendingLocalSearch;
+        pendingLocalSearch = null;
         if (!state.overview?.configured) {
-          openConfigModal(0);
+          openConfigModal(0, pending);
+        } else if (pending) {
+          placeInput.value = pending.location;
+          placeCategory.value = pending.category;
+          openPlaceFinder();
+          placeForm.requestSubmit();
         }
       } catch (err) {
         msg.textContent = err.message || 'Authentication failed';
@@ -4273,6 +4362,16 @@ export function renderDashboardHtml(): string {
     (async () => {
       await consumeAuthRedirectHash();
       await loadOverview();
+      if (!state.overview.demoMode) {
+        try {
+          const scope = JSON.parse(sessionStorage.getItem(scopeKey()) || 'null');
+          if (scope?.runId && scope.label) {
+            setAreaScope(scope.runId, scope.label);
+            state.activeTab = 'all';
+            renderInboxTabs();
+          }
+        } catch {}
+      }
       await loadLeads();
       const params = new URLSearchParams(window.location.search);
       const authIntent = params.get('auth');
