@@ -1,3 +1,5 @@
+import { BUSINESS_CATEGORIES } from './categories.js';
+
 export function renderDashboardHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -1750,6 +1752,189 @@ export function renderDashboardHtml(): string {
     #placeResults .btn { margin-bottom: 14px; }
     #placeFinder .modal-sheet { max-width: 610px; }
     #placeFinder select { background: var(--surface-elevated); color: var(--ink-primary); }
+    /* Workspace hierarchy and interaction */
+    :root { --ease-out: cubic-bezier(.18,.8,.26,1); }
+    [data-theme="dark"] { color-scheme: dark; }
+    .topbar { padding-block: 12px; }
+    .topbar-actions .btn { min-height: 38px; }
+    .btn, .cselect-trigger, .toggle-pill, .choice-tile, .inbox-tab, .auth-tab, .scan-feed-lead {
+      transition: background-color .2s, color .2s, box-shadow .2s, border-color .2s, transform .2s var(--ease-out), opacity .2s;
+      touch-action: manipulation;
+    }
+    .btn:not(:disabled):active, .toggle-pill:not(:disabled):active, .cselect-trigger:active,
+    .auth-tab:active, .inbox-tab:active, .choice-tile:active { transform: scale(.965); }
+    .btn-primary:hover:not(:disabled) { box-shadow: 0 4px 14px #11152124; }
+    .btn svg, .search-box svg, .place-item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+    #themeBtn { padding-inline: 12px; }
+    #themeBtn svg { transition: transform .36s var(--ease-out); }
+    #themeBtn:hover svg { transform: rotate(-24deg); }
+    .field-input, .field-select, .field-textarea, .lead-filters select {
+      border: 1px solid var(--hairline); border-radius: 13px; min-width: 0;
+      transition: background-color .2s, border-color .2s, box-shadow .2s;
+    }
+    .field-input:focus, .field-textarea:focus, .field-select:focus-visible, .lead-filters select:focus-visible {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+      border-color: var(--accent); outline: none;
+    }
+    .quick-audit .field-input, .search-box .field-input { border-radius: 999px; }
+    .quick-audit .field-input { background: var(--surface-elevated); }
+    .demo-bar { background: var(--surface-side); border-bottom: 1px solid var(--hairline); color: var(--ink-secondary); padding-block: 7px; }
+    .demo-bar .btn-accent { color: var(--ink-primary); background: none; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+    .demo-bar .btn-accent:hover { background: var(--fill); }
+    .demo-bar-text { font-weight: 500; }
+    .metrics-strip { font-variant-numeric: tabular-nums; }
+    .metric-num-hot { color: #bc3609; }
+    [data-theme="dark"] .metric-num-hot { color: #ff8c61; }
+    .search-box { display: block; position: relative; }
+    .search-box svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); }
+    .search-box .field-input { padding-left: 40px; background: var(--surface-elevated); }
+    .ledger-controls { gap: 12px; padding: 18px 16px 10px; }
+    .lead-filters select { min-height: 38px; padding: 8px; border-radius: 10px; }
+    select { cursor: pointer; }
+    @supports (appearance: base-select) {
+      select, select::picker(select) { appearance: base-select; }
+      select::picker(select) {
+        min-width: max(anchor-size(width), 156px); max-width: calc(100vw - 24px); max-height: min(44dvh,370px);
+        color: var(--ink-primary); background: var(--surface-elevated); border: 1px solid var(--hairline);
+        border-radius: 16px; padding: 5px; margin-block: 5px; box-shadow: var(--shadow-float);
+        scrollbar-width: thin; backdrop-filter: blur(22px);
+      }
+      select::picker-icon { transition: rotate .24s; }
+      select:open::picker-icon { rotate: 180deg; }
+      select option { border-radius: 10px; padding: 10px 12px; font: 500 14px var(--font-sans); cursor: pointer; }
+      select option:checked { background: var(--fill); }
+      select option:hover, select option:focus-visible { background: var(--fill-hover); }
+      select option::checkmark { color: var(--accent); order: 1; margin-left: auto; }
+      select:open::picker(select) { animation: popIn .18s var(--ease-out); }
+    }
+    .cselect:not(.is-open) .cselect-menu { visibility: hidden; }
+    .cselect-menu { max-height: min(48dvh, 360px); }
+    .cselect.opens-up .cselect-menu { bottom: calc(100% + 8px); top: auto; transform-origin: bottom center; }
+    .cselect-option { flex-shrink: 0; }
+    .export-menu[open] .export-popover { animation: popIn .2s var(--ease-out); }
+    .ledger-controls .inbox-tab { font-size: 13.5px; min-height: 34px; padding: 6px 11px; }
+    .inbox-tabs { flex-wrap: wrap; gap: 4px; }
+    .ledger-list { scrollbar-width: thin; gap: 5px; }
+    .ledger-row { padding: 14px 13px; transition: background-color .2s,box-shadow .2s; }
+    .ledger-row.active { background: var(--surface-elevated); box-shadow: inset 3px 0 var(--accent),0 2px 8px #1519230a; }
+    .row-title { font-size: 15px; line-height: 1.4; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .row-foot { margin-top: 5px; }
+    .row-source { color: var(--ink-secondary); font-size: 13px; }
+    .row-score, .score-seal { font-variant-numeric: tabular-nums; }
+    .dossier-pane, .modal-sheet { scrollbar-width: thin; scrollbar-color: var(--fill-hover) transparent; }
+    .dossier-inner { max-width: 820px; margin-inline: auto; }
+    .dossier-title { font-size: clamp(23px,2.05vw,29px); text-wrap: pretty; line-height: 1.24; }
+    .dossier-meta { font-size: 14px; }
+    .dossier-section { padding-block: 21px; }
+    .section-heading { font-size: 18px; letter-spacing: -.025em; }
+    .section-header-row .section-heading { margin-right: auto; }
+    .field-textarea { background: var(--surface-elevated); font-weight: 400; letter-spacing: 0; line-height: 1.62; }
+    .pitch-editor { min-height: 140px; max-height: 46vh; field-sizing: content; }
+    .modal-sheet { max-height: 90dvh; overscroll-behavior: contain; }
+    .modal-backdrop { backdrop-filter: blur(5px); }
+    .modal-backdrop.open { animation: veil .18s ease; }
+    .modal-backdrop.open .modal-sheet { animation: popIn .28s var(--ease-out); }
+    .toggle-pill.selected, .choice-tile.selected { box-shadow: inset 0 0 0 1px var(--hairline); }
+    .toggle-pill, .choice-tile, .inline-add, .wizard-footer { overflow-wrap: anywhere; }
+    .inline-add { flex-wrap: wrap; }
+    .inline-add .field-input { flex: 1 1 170px; }
+    .inline-add .btn { max-width: 100%; }
+    .wizard-sublabel { font-size: 14px; font-weight: 600; color: var(--ink-secondary); }
+    .place-form { gap: 15px; margin-top: 8px; }
+    .place-form label { font-size: 14px; font-weight: 550; }
+    .place-form .field-input, .place-form .field-select { min-height: 45px; width: 100%; }
+    .place-controls { align-items: end; }
+    .place-controls button { min-height: 45px; }
+    .place-caption { font-size: 14px; margin: 16px 0; }
+    .place-caption:last-child { color: var(--ink-muted); font-size: 12.5px; margin-bottom: 0; }
+    .place-item { padding: 16px 0; grid-template-columns: 1fr auto; align-items: center; gap: 4px 14px; }
+    .place-item span { font-size: 14px; }
+    .place-item div { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 8px; }
+    .place-item strong { font-size: 16px; letter-spacing: -.02em; }
+    .place-item a { text-decoration: none; background: var(--fill); padding: 8px 12px; font-weight: 550; text-align: center; border-radius: 18px; }
+    .place-item a:hover { background: var(--fill-hover); }
+    .place-scope { flex-shrink: 0; }
+    .place-loading { display: flex; align-items: center; gap: 10px; }
+    .place-loading::before { content: ""; width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--fill-hover); border-top-color: var(--accent); animation: rotating .85s linear infinite; }
+    #placeResults:has(article) { animation: arrive .22s var(--ease-out); }
+    .shell:has(#areaScope:not([hidden])) .metrics-strip { display: none; }
+    .compact-toggle, .list-back { display: none; }
+    ::view-transition-new(root) { animation: openTheme .4s var(--ease-out) both; }
+    ::view-transition-old(root) { animation: none; }
+    @keyframes openTheme { from { clip-path: circle(0% at 80% 0); } to { clip-path: circle(145% at 80% 0); } }
+    @keyframes rotating { to { transform: rotate(360deg); } }
+    @keyframes veil { from { opacity: 0; } }
+    @keyframes popIn { from { opacity: 0; transform: translateY(7px) scale(.985); } }
+    @keyframes arrive { from { opacity: .3; transform: translateX(6px); } }
+    @media (min-width: 961px) {
+      .dossier-pane.switching .dossier-inner { animation: arrive .24s var(--ease-out); }
+      .ledger-controls { border-bottom: 1px solid var(--hairline); }
+    }
+    @media (max-width: 960px) {
+      .workbench:not(.is-empty) .ledger-list { max-height: none; overflow: visible; }
+      .workbench:not(.is-empty,.show-detail) .dossier-pane { display: none; }
+      .workbench.show-detail .ledger-pane { display: none; }
+      .workbench.show-detail .dossier-pane { animation: arrive .24s var(--ease-out); }
+      .list-back { display: inline-flex; margin-bottom: 18px; }
+      .shell:has(.show-detail) :is(.demo-bar,.ribbon) { display: none; }
+      .dossier-header { grid-template-columns: auto minmax(0,1fr); gap: 13px; }
+      .dossier-title { font-size: 22px; }
+      .score-seal { width: 55px; height: 55px; border-radius: 14px; }
+      .action-bar { flex-wrap: wrap; }
+      .action-bar-left { flex-wrap: wrap; }
+      .ledger-row { padding: 16px 14px; }
+      .ledger-row.active { box-shadow: none; background: none; }
+      .ledger-row:active { background: var(--fill); }
+      .ledger-list { padding-bottom: 24px; }
+      .topbar { gap: 8px; }
+      .compact-toggle { display: inline-flex; min-height: 36px; }
+      .ribbon { flex-wrap: wrap; gap: 8px; }
+      .metrics-strip { width: auto; flex: 1; gap: 10px; }
+      .metric-item { gap: 4px; }
+      .metric-num { font-size: 16px; }
+      .metric-label { font-size: 13px; }
+      .quick-audit { flex: 1 1 100%; max-width: none; animation: popIn .2s var(--ease-out); }
+      .ribbon:not(.expanded) .quick-audit { display: none; }
+      .demo-explain { display: none; }
+      .demo-bar.visible { flex-wrap: nowrap; }
+      .demo-bar .btn { white-space: nowrap; }
+      .ledger-controls .inbox-tab { min-height: 38px; }
+      .modal-sheet { max-height: 92dvh; }
+    }
+    @media (max-width: 640px) {
+      .topbar-actions { width: auto; flex: 1 1 auto; justify-content: flex-end; }
+      .topbar-actions .btn { min-height: 38px; }
+      .topbar-actions .export-popover { position: fixed; top: auto; right: 12px; left: auto; }
+      #clearMenu .export-popover { right: 12px; left: auto; }
+      .demo-bar { gap: 4px; padding-block: 5px; }
+      .ribbon { padding-block: 8px; }
+      .compact-toggle { padding-inline: 12px; }
+      .field-input, .field-select, .field-textarea { font-size: 16px; }
+      .ledger-controls { padding: 14px 12px 6px; gap: 9px; }
+      .place-item { grid-template-columns: 1fr; gap: 7px; }
+      .place-item div { grid-column: 1; grid-row: auto; flex-direction: row; }
+      .place-controls label { min-width: 0; }
+      .place-form .field-select { padding-inline: 10px; }
+      .place-scope { font-size: 12px; }
+      .contact-entry { flex-wrap: wrap; }
+      .wizard-footer-right { flex-wrap: wrap; }
+      .dossier-title { font-size: 20px; }
+      .quick-audit .cselect-menu { max-height: 36dvh; }
+    }
+    @media (max-width: 420px) {
+      .metric-item:last-child { display: none; }
+      .ledger-controls .inbox-tab { padding-inline: 9px; }
+      .topbar-actions { gap: 4px; }
+      .ledger-controls .lead-filters select { font-size: 12.5px; }
+    }
+    @media (max-width: 350px) {
+      .metric-item:nth-child(3) { display: none; }
+      .place-controls { grid-template-columns: 1fr; }
+      .place-controls button { justify-self: stretch; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after, select::picker(select) { animation: none !important; transition: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -1786,7 +1971,7 @@ export function renderDashboardHtml(): string {
             <a href="/api/export?format=json" download="peepers-customers.json" onclick="closeMenus()">JSON</a>
           </div>
         </details>
-        <button class="btn" type="button" onclick="openPlaceFinder()">Find local</button>
+        <button class="btn" type="button" onclick="openPlaceFinder()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></svg>Find local</button>
         <button id="scanBtn" type="button" class="btn btn-primary is-hidden">New scan</button>
         <button id="authSignInBtn" type="button" class="btn btn-ghost is-hidden" onclick="openAuthModal('login')">Sign in</button>
         <button id="authSignUpBtn" type="button" class="btn btn-primary is-hidden" onclick="openAuthModal('signup')">Create account</button>
@@ -1824,6 +2009,7 @@ export function renderDashboardHtml(): string {
         </div>
       </div>
 
+      <button class="btn compact-toggle" type="button" aria-controls="quickAuditForm" aria-expanded="false" onclick="toggleAudit(this)">Check site</button>
       <form id="quickAuditForm" class="quick-audit">
         <input
           id="auditUrlInput"
@@ -1870,7 +2056,7 @@ export function renderDashboardHtml(): string {
     <div id="demoBanner" class="demo-bar" role="region" aria-label="Demo workspace notice">
       <span class="demo-bar-text">
         <span class="demo-dot" aria-hidden="true"></span>
-        <span>Live sample workspace — create a free account to run scans &amp; save your own leads.</span>
+        <span>Demo workspace</span><span class="demo-explain">Sign up to save prospects and run scans.</span>
       </span>
       <button type="button" class="btn btn-accent" onclick="openAuthModal('signup')">Create free account</button>
     </div>
@@ -1887,6 +2073,8 @@ export function renderDashboardHtml(): string {
     <main id="workbench" class="workbench is-empty">
       <aside class="ledger-pane" aria-label="Prospect list">
         <div class="ledger-controls">
+          <label class="search-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
           <input
             id="searchInput"
             class="field-input"
@@ -1894,6 +2082,7 @@ export function renderDashboardHtml(): string {
             placeholder="Search prospects, skills or notes"
             aria-label="Search prospects"
           />
+          </label>
           <div class="lead-filters">
             <select id="tierFilter" aria-label="Filter by tier">
               <option value="">All tiers</option>
@@ -2071,26 +2260,7 @@ export function renderDashboardHtml(): string {
       'saas-mvp': ['Auth & Billing', 'Next.js', 'Supabase', 'Python', 'AI Features']
     };
 
-    const BUSINESS_CATEGORIES = [
-      { id: 'dentist', label: 'Dentists' },
-      { id: 'clinic', label: 'Clinics' },
-      { id: 'restaurant', label: 'Restaurants' },
-      { id: 'salon', label: 'Salons' },
-      { id: 'gym', label: 'Gyms' },
-      { id: 'lawyer', label: 'Law firms' },
-      { id: 'real_estate', label: 'Real estate' },
-      { id: 'hotel', label: 'Hotels' },
-      { id: 'boutique', label: 'Boutiques' },
-      { id: 'cafe', label: 'Cafes' },
-      { id: 'car_repair', label: 'Auto repair' },
-      { id: 'plumber', label: 'Plumbers' },
-      { id: 'doctor', label: 'Doctors' }, { id: 'spa', label: 'Spas' },
-      { id: 'accountant', label: 'Accountants' }, { id: 'bakery', label: 'Bakeries' },
-      { id: 'florist', label: 'Florists' }, { id: 'jewelry', label: 'Jewelry' },
-      { id: 'clothes', label: 'Clothing stores' }, { id: 'furniture', label: 'Furniture' },
-      { id: 'gift', label: 'Gift shops' }, { id: 'coworking', label: 'Coworking spaces' },
-      { id: 'shop', label: 'General stores' }
-    ];
+    const BUSINESS_CATEGORIES = ${JSON.stringify(BUSINESS_CATEGORIES)};
 
     const QUICK_CITIES = ['New York, NY, US', 'London, England, GB', 'Toronto, Ontario, Canada',
       'Austin, Texas, US', 'Sydney, NSW, Australia', 'Berlin, Germany'];
@@ -2103,6 +2273,13 @@ export function renderDashboardHtml(): string {
     for (const c of BUSINESS_CATEGORIES) placeCategory.add(new Option(c.label, c.id));
     placeCategory.value = 'restaurant';
     let lookup;
+    function toggleAudit(button) {
+      const expanded = button.closest('.ribbon').classList.toggle('expanded');
+      button.setAttribute('aria-expanded', String(expanded));
+      button.textContent = expanded ? 'Close' : 'Check site';
+      if (expanded) document.getElementById('auditUrlInput').focus();
+    }
+
     function openPlaceFinder() {
       closeMenus();
       finder.classList.add('open');
@@ -2125,7 +2302,7 @@ export function renderDashboardHtml(): string {
       if (!location) return placeInput.focus();
       lookup = new AbortController();
       const { signal } = lookup;
-      placeResults.innerHTML = '<p class="place-caption">Checking the area and business addresses...</p>';
+      placeResults.innerHTML = '<p role="status" class="place-caption place-loading">Checking the area and business addresses...</p>';
       try {
         const data = await api('/api/local-search?' + new URLSearchParams({ location, category }), { signal });
         if (signal.aborted) return;
@@ -2147,14 +2324,19 @@ export function renderDashboardHtml(): string {
         for (const item of data.businesses) {
           const row = document.createElement('article');
           row.className = 'place-item';
-          row.innerHTML = '<strong>' + esc(item.title) + '</strong><span>' + esc(item.address) +
+          row.innerHTML = '<strong>' + esc(item.title.replace(' (' + category.replace(/_/g, ' ') + ')', '')) + '</strong><span>' + esc(item.address) +
             (item.phone ? ' &middot; ' + esc(item.phone) : '') + '</span><div>' +
             '<a target="_blank" rel="noopener" href="' + esc(item.osmUrl) + '">View on map</a>' +
-            (item.website ? ' &nbsp; <a target="_blank" rel="noopener" href="' + esc(item.website) + '">Website</a>' : '') + '</div>';
+            (item.website ? '<a target="_blank" rel="noopener" href="' + esc(item.website) + '">Website</a>' : '') + '</div>';
           placeResults.append(row);
         }
       } catch (error) {
-        if (!signal.aborted) placeResults.textContent = error.message;
+        if (!signal.aborted) {
+          const message = document.createElement('p');
+          message.className = 'place-caption';
+          message.textContent = error.message;
+          placeResults.replaceChildren(message);
+        }
       }
     });
 
@@ -2330,6 +2512,7 @@ export function renderDashboardHtml(): string {
     }
 
     function switchTab(tabId) {
+      closeDetail(false);
       state.offset = 0;
       state.activeTab = tabId;
       state.selectedId = null;
@@ -2490,6 +2673,7 @@ export function renderDashboardHtml(): string {
     }
 
     function renderEmptyCanvas() {
+      closeDetail(false);
       const configured = Boolean(state.overview?.configured);
       const totalStored = state.overview?.stats?.total ?? 0;
 
@@ -2530,6 +2714,33 @@ export function renderDashboardHtml(): string {
         '</div>';
     }
 
+    const workbench = document.getElementById('workbench');
+    const narrowLayout = matchMedia('(max-width: 960px)');
+    let listScroll = 0;
+    function openDetail() {
+      const pane = document.getElementById('inspector');
+      if (narrowLayout.matches) {
+        if (!workbench.classList.contains('show-detail')) listScroll = window.scrollY;
+        workbench.classList.add('show-detail');
+        window.scrollTo(0, 0);
+        pane.querySelector('.list-back')?.focus({ preventScroll: true });
+      } else {
+        pane.classList.remove('switching');
+        void pane.offsetWidth;
+        pane.classList.add('switching');
+      }
+    }
+
+    function closeDetail(restore = true) {
+      if (!workbench.classList.contains('show-detail')) return;
+      workbench.classList.remove('show-detail');
+      if (restore) {
+        window.scrollTo(0, listScroll);
+        document.querySelector('.ledger-row.active')?.focus({ preventScroll: true });
+      }
+    }
+    narrowLayout.addEventListener('change', () => closeDetail(false));
+
     function selectLead(id) {
       state.selectedId = id;
       const lead = state.leads.find(l => l.id === id);
@@ -2538,7 +2749,8 @@ export function renderDashboardHtml(): string {
         renderDossier(lead);
         const inspector = document.getElementById('inspector');
         inspector.scrollTop = 0;
-        if (matchMedia('(max-width: 960px)').matches) inspector.scrollIntoView({ block: 'start' });
+        openDetail();
+        if (!narrowLayout.matches) document.querySelector('.ledger-row.active')?.focus({ preventScroll: true });
       }
     }
 
@@ -2638,6 +2850,7 @@ export function renderDashboardHtml(): string {
 
       document.getElementById('inspector').innerHTML =
         '<div class="dossier-inner">' +
+          '<button type="button" class="btn btn-sm list-back" onclick="closeDetail()">&larr; Back to prospects</button>' +
           '<div class="dossier-header">' +
             '<div class="score-seal tier-' + esc(lead.tier) + '">' +
               '<div class="score-seal-num">' + lead.score + '</div>' +
@@ -2861,6 +3074,7 @@ export function renderDashboardHtml(): string {
         renderDossier(lead);
       }
       document.getElementById('inspector').scrollTop = 0;
+      openDetail();
     }
 
     function closeScanModal() {
@@ -3232,6 +3446,7 @@ export function renderDashboardHtml(): string {
       let summary;
       function receive(ev) {
         if (ev.type === 'scan_start') {
+          closeDetail(false);
           setAreaScope(localOnly ? ev.runId : null, areaLabel);
           if (localOnly) {
             resetFilters();
@@ -3376,6 +3591,12 @@ export function renderDashboardHtml(): string {
       const willOpen = !root.classList.contains('is-open');
       closeAllCustomSelects(id);
       document.querySelectorAll('details.export-menu[open]').forEach(d => d.removeAttribute('open'));
+      const rect = root.getBoundingClientRect();
+      const below = innerHeight - rect.bottom;
+      const up = below < 265 && rect.top > below;
+      root.classList.toggle('opens-up', up);
+      const menu = root.querySelector('.cselect-menu');
+      menu.style.maxHeight = Math.max(96, Math.min(360, (up ? rect.top : below) - 20)) + 'px';
       root.classList.toggle('is-open', willOpen);
       const trigger = root.querySelector('.cselect-trigger');
       if (trigger) trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
@@ -3395,6 +3616,7 @@ export function renderDashboardHtml(): string {
         });
       }
       closeAllCustomSelects();
+      root?.querySelector('.cselect-trigger')?.focus();
     }
 
     function selectLeadStage(leadId, status) {
@@ -3413,7 +3635,16 @@ export function renderDashboardHtml(): string {
 
     document.addEventListener('keydown', (e) => {
       const openSelect = document.querySelector('.cselect.is-open');
-      if (!openSelect) return;
+      if (!openSelect) {
+        if (e.target.matches('.cselect-trigger') && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          const root = e.target.closest('.cselect');
+          toggleCustomSelect(root.id);
+          (root.querySelector('.is-selected') || root.querySelector('.cselect-option'))?.focus();
+        }
+        return;
+      }
+      if (e.key === 'Tab') { closeAllCustomSelects(); return; }
       const options = Array.from(openSelect.querySelectorAll('.cselect-option'));
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -3421,6 +3652,10 @@ export function renderDashboardHtml(): string {
         closeAllCustomSelects();
         if (trigger) trigger.focus();
         return;
+      }
+      if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        options.at(e.key === 'Home' ? 0 : -1)?.focus();
       }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -3457,11 +3692,12 @@ export function renderDashboardHtml(): string {
           if (res.demoMode) {
             state.selectedId = res.lead.id;
             renderDossier(res.lead);
+            openDetail();
             showBanner(res.lead.title + ' — score ' + res.lead.score + ' (sign up free to save leads).');
           } else {
             state.selectedId = res.lead.id;
             showBanner(res.lead.title + ' — score ' + res.lead.score + '.');
-            await refreshWorkspace();
+            await showResult(res.lead);
           }
         } else {
           showBanner(res.qualification?.rejectionReason || 'No matching issues found.');
@@ -3538,6 +3774,7 @@ export function renderDashboardHtml(): string {
         saveNotesAndPitch(state.selectedId);
       }
       if (e.key === 'Escape') {
+        if (!document.querySelector('.modal-backdrop.open, details.export-menu[open]')) closeDetail();
         closeAuthModal();
         closePlaceFinder();
         closeNewScanModal();
@@ -3878,19 +4115,28 @@ export function renderDashboardHtml(): string {
 
     document.getElementById('configBtn').addEventListener('click', () => openConfigModal(0));
 
+    const themeButton = document.getElementById('themeBtn');
     function applyTheme(theme) {
       document.documentElement.setAttribute('data-theme', theme);
-      document.getElementById('themeBtn').textContent = theme === 'dark' ? 'Light' : 'Dark';
-      localStorage.setItem('peepers-theme', theme);
+      const label = theme === 'dark' ? 'Light' : 'Dark';
+      const path = theme === 'dark'
+        ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>'
+        : '<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>';
+      themeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + path + '</svg>';
+      themeButton.title = 'Switch to ' + label.toLowerCase() + ' mode';
+      themeButton.setAttribute('aria-label', themeButton.title);
     }
-    document.getElementById('themeBtn').addEventListener('click', () => {
-      const current = document.getElementById('themeBtn').textContent === 'Light' ? 'dark' : 'light';
-      applyTheme(current === 'dark' ? 'light' : 'dark');
+    themeButton.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      const update = () => applyTheme(next);
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.startViewTransition(update);
+      } else update();
+      try { localStorage.setItem('peepers-theme', next); } catch {}
     });
-    const savedTheme = localStorage.getItem('peepers-theme');
-    if (savedTheme === 'dark' || savedTheme === 'light') {
-      applyTheme(savedTheme);
-    }
+    let savedTheme;
+    try { savedTheme = localStorage.getItem('peepers-theme'); } catch {}
+    applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
 
     let searchTimer;
     document.getElementById('searchInput').addEventListener('input', () => {
@@ -3979,6 +4225,7 @@ export function renderDashboardHtml(): string {
     });
 
     function resetWorkspaceView() {
+      closeDetail(false);
       setAreaScope(null);
       clearPlaceResults();
       listRequest++;
@@ -4029,6 +4276,14 @@ export function renderDashboardHtml(): string {
       await loadLeads();
       const params = new URLSearchParams(window.location.search);
       const authIntent = params.get('auth');
+      if (!authIntent && (params.has('location') || params.has('finder'))) {
+        const location = (params.get('location') || '').trim();
+        const category = params.get('category');
+        if (BUSINESS_CATEGORIES.some(c => c.id === category)) placeCategory.value = category;
+        placeInput.value = location;
+        openPlaceFinder();
+        if (location) placeForm.requestSubmit();
+      }
       if (state.overview?.demoMode && (authIntent === 'login' || authIntent === 'signup')) {
         openAuthModal(authIntent);
       }

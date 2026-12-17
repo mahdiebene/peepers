@@ -1,3 +1,5 @@
+import { BUSINESS_CATEGORIES } from './categories.js';
+
 export function renderLandingHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -364,22 +366,10 @@ export function renderLandingHtml(): string {
     .section-light .sec-sub { color: var(--ink-dark-muted); }
     .section-dark .sec-sub { color: var(--ink-light-muted); }
 
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-      gap: 20px;
-    }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
       gap: 20px;
-    }
-    .card-light {
-      background: var(--bg-light-elev);
-      border: 1px solid var(--hairline-light);
-      border-radius: 22px;
-      padding: 26px 28px;
-      box-shadow: 0 12px 30px rgba(16, 18, 26, 0.05);
     }
     .card-dark {
       background: rgba(30, 33, 41, 0.85);
@@ -387,26 +377,12 @@ export function renderLandingHtml(): string {
       border-radius: 22px;
       padding: 26px 28px;
     }
-    .step-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: var(--accent);
-      color: #15171d;
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 14px;
-    }
     .card h3 {
       font-size: 19px;
       font-weight: 700;
       letter-spacing: -0.025em;
       margin-bottom: 8px;
     }
-    .card-light p { font-size: 15px; color: var(--ink-dark-muted); }
     .card-dark p { font-size: 15px; color: var(--ink-light-muted); }
 
     .footer {
@@ -447,8 +423,111 @@ export function renderLandingHtml(): string {
       .try-card .try-input { width: 100%; flex-basis: 100%; font-size: 16px; }
       .try-form .pill-btn { width: 100%; }
       .section-light, .section-dark { padding: 52px 0; }
-      .card-light, .card-dark { padding: 22px 20px; border-radius: 18px; }
+      .card-dark { padding: 22px 20px; border-radius: 18px; }
     }
+    /* The two tools share one working surface and retain independent inputs. */
+    [hidden] { display: none !important; }
+    .hero-sub { color: #d1d6e0; max-width: 45ch; line-height: 1.55; font-size: clamp(17px,1.5vw,19px); }
+    .hero-grid { gap: clamp(34px,4vw,56px); }
+    .hero h1 { letter-spacing: -.052em; line-height: 1.04; }
+    .hero-copy .kicker { background: none; padding: 0; color: #d1d6e0; gap: 11px; }
+    .kicker-dot { box-shadow: 0 0 0 5px rgba(255,79,23,.14); margin-left: 5px; }
+    .try-card {
+      background: linear-gradient(120deg,rgba(43,46,57,.96),rgba(24,26,34,.95));
+      border-color: rgba(255,255,255,.17);
+      box-shadow: 0 30px 65px #090b1266, inset 0 1px #ffffff0d;
+      min-width: 0;
+    }
+    .tool-tabs { background: #11131a99; padding: 4px; border-radius: 15px; display: flex; position: relative; margin-bottom: 22px; }
+    .tool-tabs::before {
+      content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc(50% - 4px);
+      background: #424652; border-radius: 11px; box-shadow: 0 2px 6px #0002, inset 0 1px #ffffff14;
+      transition: transform .32s cubic-bezier(.2,.85,.25,1);
+    }
+    .tool-tabs:has(button:last-child[aria-pressed="true"])::before { transform: translateX(100%); }
+    .tool-tabs button {
+      position: relative; background: transparent; border: 0; border-radius: 10px; color: #bdc3d1; flex: 1;
+      font: 600 14px var(--font-sans); display: flex; align-items: center; justify-content: center;
+      gap: 8px; cursor: pointer; min-height: 42px; transition: color .2s;
+    }
+    .tool-tabs button[aria-pressed="true"], .tool-tabs button:hover { color: white; }
+    .tool-tabs svg, .pill-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .tool-tabs button[aria-pressed="true"] svg { color: #ff855e; }
+    .tool-panel { min-height: 295px; }
+    .tool-panel .try-label { font-size: 14px; line-height: 1.55; color: #c6ccda; }
+    .try-input { border: 1px solid #ffffff14; transition: background .18s,box-shadow .18s; }
+    .try-input:focus { box-shadow: 0 0 0 4px #ff4f1722; }
+    .try-input::placeholder { color: #b8bfce; }
+    .tool-panel form:has(button:disabled) { position: relative; }
+    .tool-panel form:has(button:disabled)::after { content: ""; position: absolute; bottom: -19px; left: 0; height: 2px; width: 35%; background: var(--accent); animation: inspect 1.2s ease-in-out infinite alternate; }
+    #homeLocal { display: grid; gap: 12px; }
+    #homeLocal label { display: grid; gap: 6px; font-size: 13px; color: #d1d6e0; }
+    #homeLocal input, #homeLocal select { min-width: 0; width: 100%; border-radius: 13px; padding: 12px 14px; font-size: 16px; color-scheme: dark; }
+    #homeLocal option { color: #f2f3f6; background: #282b36; }
+    #homeLocal button { min-height: 45px; margin-top: 3px; }
+    .try-score { position: relative; border-radius: 50%; width: 60px; height: 60px; background: #171920; color: white; }
+    .try-score-tier { color: #ff976e; text-transform: none; font-size: 11px; font-weight: 600; }
+    .try-score svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+    .try-score circle { stroke: #ff6836; stroke-width: 3; fill: none; stroke-linecap: round; stroke-dasharray: 92 100; }
+    .try-score circle:first-child { stroke: #414450; stroke-dasharray: none; }
+    .try-chip { border-radius: 8px; padding-inline: 10px; }
+    .pill-btn { transition: background .2s, color .2s, transform .2s, box-shadow .2s; }
+    .pill-btn svg { transition: transform .22s; }
+    .pill-btn:hover svg { transform: translateX(3px); }
+    .pill-accent:hover { box-shadow: 0 6px 24px #ff4f172b; }
+    .pill-btn:active { transform: scale(.965); }
+    .guide { display: grid; grid-template-columns: 1fr 1.2fr; gap: clamp(20px,6vw,84px); align-items: center; }
+    .guide-steps { display: grid; }
+    .guide-steps button { display: flex; align-items: baseline; gap: 16px; width: 100%; border: none; border-top: 1px solid #16181f24;
+      color: #484e5e; text-align: left; background: none; font: 600 clamp(18px,2vw,22px) var(--font-sans); letter-spacing: -.035em; cursor: pointer; padding: 20px 0; }
+    .guide-steps button::after { content: '+'; margin-left: auto; }
+    .guide-steps button[aria-pressed=true]::after { content: '\\2212'; }
+    .guide-steps button[aria-pressed=true], .guide-steps button:hover { color: #16181f; }
+    .guide-steps b { flex-shrink: 0; background: #16181f12; border-radius: 50%; width: 32px; line-height: 32px; font-size: 15px; text-align: center; transition: background .25s; }
+    .guide-steps [aria-pressed=true] b { background: var(--accent); }
+    .guide-step { min-height: 254px; padding: clamp(22px,3vw,34px); border-radius: 22px; box-shadow: 0 14px 48px #15171d0d; border: 1px solid #ffffffa3;
+      background: var(--bg-light-elev); display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+    .guide-step p { color: #404759; font-size: 16px; line-height: 1.6; }
+    .guide-step strong { font-size: 19px; letter-spacing: -.03em; }
+    .guide-step a { align-self: start; }
+    .guide-step blockquote { padding-left: 16px; border-left: 3px solid var(--accent); line-height: 1.6; }
+    .guide-step .try-score { float: left; margin-right: 15px; }
+    .grid-2 .card { display: flex; flex-direction: column; align-items: flex-start; background: #22252d; }
+    .grid-2 .pill-btn { margin-top: auto; }
+    .card-dark p { line-height: 1.65; }
+    .footer { color: #b6bdcc; }
+    @keyframes inspect { to { transform: translateX(185%); } }
+    @keyframes drawScore { from { stroke-dasharray: 0 100; } }
+    @keyframes revealTool { from { opacity: 0; transform: translateY(7px); } }
+    @media (prefers-reduced-motion: no-preference) {
+      .try-card { animation: revealTool .45s .08s both; }
+      .try-score circle:last-child { animation: drawScore .9s .18s both cubic-bezier(.22,.7,.3,1); }
+      .guide-step, .tool-panel { animation: revealTool .28s ease-out; }
+    }
+    @media (max-width: 900px) {
+      .hero { padding-block: 48px; }
+      .guide { grid-template-columns: 1fr; }
+      .guide-steps { grid-template-columns: repeat(3,1fr); gap: 8px; }
+      .guide-steps button { flex-direction: column; gap: 8px; font-size: 16px; padding: 12px 2px; }
+      .guide-steps button::after { display: none; }
+      .guide-steps [aria-pressed=true] { border-color: var(--accent); }
+    }
+    @media (max-width: 640px) {
+      .hero { padding-block: 36px 44px; }
+      .hero h1 { font-size: clamp(34px,10.4vw,52px); }
+      .hero-sub { margin-bottom: 22px; font-size: 16px; }
+      .hero-ctas { flex-direction: row; }
+      .hero-ctas .pill-btn { flex: 1; padding: 12px 10px; font-size: 14px; width: auto; }
+      .tool-panel { min-height: auto; }
+      .tool-tabs button { gap: 5px; font-size: 13px; }
+      .try-form { flex-wrap: nowrap; gap: 7px; }
+      .try-form .try-input { padding-inline: 14px; }
+      .try-form .pill-btn { width: auto; padding-inline: 15px; }
+      .try-card h2 { font-size: 22px; }
+      .guide-steps button { font-size: 15px; }
+      .guide-step { min-height: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
@@ -476,7 +555,7 @@ export function renderLandingHtml(): string {
       <div class="hero-copy">
         <div class="kicker"><span class="kicker-dot"></span> Free and open source</div>
         <h1>Find clients who <span class="accent">need your skills.</span></h1>
-        <p class="hero-sub">Discover businesses with website problems you can fix. Peepers ranks each prospect against your skills and drafts a pitch you can edit.</p>
+        <p class="hero-sub">Find local businesses, see what their websites need, and start a conversation with a pitch you can edit.</p>
         <div class="hero-ctas">
           <a href="/app?auth=signup" class="pill-btn pill-btn-lg pill-accent">Create free account</a>
           <a href="/app?demo=1" class="pill-btn pill-btn-lg pill-ghost-dark">Explore live demo</a>
@@ -484,6 +563,15 @@ export function renderLandingHtml(): string {
       </div>
 
       <div class="try-card">
+        <div class="tool-tabs" role="group" aria-label="Try Peepers">
+          <button type="button" aria-pressed="true" aria-controls="auditTool">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.5M9 14l2 2 4-4"/></svg>Website check
+          </button>
+          <button type="button" aria-pressed="false" aria-controls="localTool">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></svg>Find local
+          </button>
+        </div>
+        <div id="auditTool" class="tool-panel">
         <h2>Check a website</h2>
         <p class="try-label">See what you could improve. No account needed.</p>
         <form id="landingAuditForm" class="try-form">
@@ -504,6 +592,7 @@ export function renderLandingHtml(): string {
           </div>
           <div class="sample-row">
             <div class="try-score" aria-label="Opportunity score 92 out of 100">
+              <svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/><circle cx="30" cy="30" r="28" pathLength="100"/></svg>
               <span class="try-score-num">92</span><span class="try-score-tier">Hot</span>
             </div>
             <div><strong>Northside Dental Studio</strong><p>Austin, TX</p></div>
@@ -514,6 +603,16 @@ export function renderLandingHtml(): string {
           </div>
         </div>
         <div id="landingAuditResult" class="try-result" role="status" aria-live="polite"></div>
+        </div>
+        <div id="localTool" class="tool-panel" hidden>
+          <h2>Search an area</h2>
+          <p class="try-label">See businesses that match the local address or sit inside the mapped boundary.</p>
+          <form id="homeLocal" action="/app" method="get">
+            <label>Location<input name="location" class="try-input" placeholder="Neighborhood, city, country" required maxlength="160" /></label>
+            <label>Business type<select class="try-input" name="category">${BUSINESS_CATEGORIES.map(c => '<option value="' + c.id + '"' + (c.id === 'restaurant' ? ' selected' : '') + '>' + c.label + '</option>').join('')}</select></label>
+            <button class="pill-btn pill-accent" type="submit">Find businesses <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+          </form>
+        </div>
       </div>
     </div>
   </section>
@@ -521,22 +620,30 @@ export function renderLandingHtml(): string {
   <section class="section-light">
     <div class="container">
       <h2 class="sec-title">From first search to first message</h2>
-      <p class="sec-sub">Choose what you build, review the evidence, and decide who to contact.</p>
-      <div class="grid-3">
-        <div class="card card-light">
-          <div class="step-badge">1</div>
-          <h3>Choose your market</h3>
-          <p>Start with a skill profile. Search local businesses by city, look for project requests on Reddit or Hacker News, or bring your own list of sites.</p>
+      <p class="sec-sub">Follow a sample lead through Peepers.</p>
+      <div class="guide">
+        <div class="guide-steps" role="group" aria-label="Walkthrough">
+          <button type="button" aria-pressed="true" aria-controls="guideSearch"><b>1</b>Choose a market</button>
+          <button type="button" aria-pressed="false" aria-controls="guideReview"><b>2</b>Review the match</button>
+          <button type="button" aria-pressed="false" aria-controls="guidePitch"><b>3</b>Make it personal</button>
         </div>
-        <div class="card card-light">
-          <div class="step-badge">2</div>
-          <h3>Review each match</h3>
-          <p>Peepers filters out job listings and self-promotion. Review the budget, relevant skills, or website issues behind each score.</p>
-        </div>
-        <div class="card card-light">
-          <div class="step-badge">3</div>
-          <h3>Make it personal</h3>
-          <p>Edit a draft based on what you found. Keep notes, track replies and mark projects as won in the same workspace.</p>
+        <div aria-live="polite">
+          <div id="guideSearch" class="guide-step">
+            <strong>Dentists in Austin, Texas</strong>
+            <p>Choose what you build, then pick a location and business type. You can also run a separate search for project requests on Reddit or Hacker News.</p>
+            <a class="pill-btn pill-dark" href="/app?finder=1">Try local search</a>
+          </div>
+          <div id="guideReview" class="guide-step" hidden>
+            <div><div class="try-score"><span class="try-score-num">92</span><span class="try-score-tier">Hot</span></div>
+              <strong>Northside Dental Studio</strong><p>Austin, Texas</p></div>
+            <p>The site has no mobile viewport setting, and the scan found no booking link. Check the site to see how a patient would request an appointment.</p>
+            <a class="pill-btn pill-dark" href="/app?demo=1">View sample lead</a>
+          </div>
+          <div id="guidePitch" class="guide-step" hidden>
+            <strong>Draft for Northside Dental Studio</strong>
+            <blockquote>Hi Northside team, I had trouble finding a way to book an appointment on my phone. Would a quick mockup of a mobile booking form be useful?</blockquote>
+            <a class="pill-btn pill-dark" href="/app?demo=1">Edit a sample pitch</a>
+          </div>
         </div>
       </div>
     </div>
@@ -575,6 +682,16 @@ export function renderLandingHtml(): string {
   </footer>
 
   <script>
+    for (const group of document.querySelectorAll('.tool-tabs, .guide-steps')) {
+      const buttons = group.querySelectorAll('button');
+      for (const button of buttons) button.addEventListener('click', () => {
+        for (const option of buttons) {
+          option.setAttribute('aria-pressed', String(button === option));
+          document.getElementById(option.getAttribute('aria-controls')).hidden = button !== option;
+        }
+      });
+    }
+
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }

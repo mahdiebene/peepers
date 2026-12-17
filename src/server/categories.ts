@@ -1,0 +1,20 @@
+export const BUSINESS_CATEGORIES = [
+  { id: 'dentist', label: 'Dentists' },
+  { id: 'clinic', label: 'Clinics' },
+  { id: 'restaurant', label: 'Restaurants' },
+  { id: 'salon', label: 'Salons' },
+  { id: 'gym', label: 'Gyms' },
+  { id: 'lawyer', label: 'Law firms' },
+  { id: 'real_estate', label: 'Real estate' },
+  { id: 'hotel', label: 'Hotels' },
+  { id: 'boutique', label: 'Boutiques' },
+  { id: 'cafe', label: 'Cafes' },
+  { id: 'car_repair', label: 'Auto repair' },
+  { id: 'plumber', label: 'Plumbers' },
+  { id: 'doctor', label: 'Doctors' }, { id: 'spa', label: 'Spas' },
+  { id: 'accountant', label: 'Accountants' }, { id: 'bakery', label: 'Bakeries' },
+  { id: 'florist', label: 'Florists' }, { id: 'jewelry', label: 'Jewelry' },
+  { id: 'clothes', label: 'Clothing stores' }, { id: 'furniture', label: 'Furniture' },
+  { id: 'gift', label: 'Gift shops' }, { id: 'coworking', label: 'Coworking spaces' },
+  { id: 'shop', label: 'General stores' }
+];

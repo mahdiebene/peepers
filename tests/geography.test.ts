@@ -3,6 +3,7 @@ import { resolveArea, verifyPosition, type Place } from '../src/sources/geograph
 import { verifiedCandidates } from '../src/sources/local-business.js';
 import { buildCandidateFingerprint } from '../src/core/dedupe.js';
 import { buildConfigFromPreset } from '../src/config/presets.js';
+import { renderLandingHtml } from '../src/server/landing.js';
 import { renderDashboardHtml } from '../src/server/ui.js';
 import { startDashboardServer } from '../src/server/app.js';
 import { PeepersDatabase } from '../src/storage/database.js';
@@ -72,8 +73,8 @@ describe('place selection and membership', () => {
   });
 });
 
-it('compiles the actual dashboard script', () => {
-  const scripts = Array.from(renderDashboardHtml().matchAll(/<script>([\s\S]*?)<\/script>/g));
+it.each([renderLandingHtml,renderDashboardHtml])('compiles all embedded scripts on %s', render => {
+  const scripts = Array.from(render().matchAll(/<script>([\s\S]*?)<\/script>/g));
   expect(scripts.length).toBeGreaterThan(0);
   for (const script of scripts) new Function(script[1]);
 });

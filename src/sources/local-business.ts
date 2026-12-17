@@ -174,7 +174,8 @@ export function buildCandidateFromNominatimPoi(
     .map((v) => (v.startsWith('http') ? v : `https://${v}`));
 
   const streetPart = [addr.house_number, addr.road].filter(Boolean).join(' ');
-  const areaPart = addr.neighbourhood || addr.quarter || addr.suburb || addr.city_district;
+  const areaPart = Array.from(new Set([addr.neighbourhood, addr.quarter, addr.suburb, addr.city_district]
+    .filter(Boolean))).join(', ');
   const cityPart = addr.city || addr.town || addr.village || addr.state_district;
   const address = [streetPart, areaPart, cityPart].filter(Boolean).join(', ') || locationLabel;
 
