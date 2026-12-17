@@ -1734,6 +1734,22 @@ export function renderDashboardHtml(): string {
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; animation: none !important; }
     }
+    .place-form { display: grid; gap: 12px; margin-top: 20px; }
+    .place-form label, .place-item { display: grid; gap: 6px; font-size: 13px; }
+    .place-controls { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+    .place-caption, .place-item span { color: var(--ink-secondary); font-size: 13px; line-height: 1.55; }
+    .place-caption { margin: 12px 0; }
+    .place-item { border-top: 1px solid var(--hairline); padding: 14px 0; overflow-wrap: anywhere; }
+    .place-item strong { font-size: 15px; }
+    .place-item a, .place-caption a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+    .place-scope { padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface-glass-strong);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+    .place-scope button { flex-shrink: 0; }
+    .place-scope[hidden] { display: none; }
+    #placeResults { overflow-wrap: anywhere; }
+    #placeResults .btn { margin-bottom: 14px; }
+    #placeFinder .modal-sheet { max-width: 610px; }
+    #placeFinder select { background: var(--surface-elevated); color: var(--ink-primary); }
   </style>
 </head>
 <body>
@@ -1770,6 +1786,7 @@ export function renderDashboardHtml(): string {
             <a href="/api/export?format=json" download="peepers-customers.json" onclick="closeMenus()">JSON</a>
           </div>
         </details>
+        <button class="btn" type="button" onclick="openPlaceFinder()">Find local</button>
         <button id="scanBtn" type="button" class="btn btn-primary is-hidden">New scan</button>
         <button id="authSignInBtn" type="button" class="btn btn-ghost is-hidden" onclick="openAuthModal('login')">Sign in</button>
         <button id="authSignUpBtn" type="button" class="btn btn-primary is-hidden" onclick="openAuthModal('signup')">Create account</button>
@@ -1863,6 +1880,10 @@ export function renderDashboardHtml(): string {
       <button type="button" class="btn btn-ghost btn-sm" onclick="hideBanner()">Dismiss</button>
     </div>
 
+    <div id="areaScope" class="place-scope" hidden>
+      <strong id="areaText"></strong>
+      <button class="btn btn-sm" onclick="leaveArea()">All prospects</button>
+    </div>
     <main id="workbench" class="workbench is-empty">
       <aside class="ledger-pane" aria-label="Prospect list">
         <div class="ledger-controls">
@@ -1929,6 +1950,26 @@ export function renderDashboardHtml(): string {
         </div>
         <button id="authSubmitBtn" type="submit" class="btn btn-primary" style="margin-top: 6px; width: 100%; justify-content: center;">Create free account</button>
       </form>
+    </div>
+  </div>
+
+  <div id="placeFinder" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="placeTitle">
+    <div class="modal-sheet">
+      <div class="wizard-top">
+        <h2 id="placeTitle" class="scan-heading">Find local businesses</h2>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closePlaceFinder()">Close</button>
+      </div>
+      <form id="placeForm" class="place-form">
+        <label>Location
+          <input id="placeInput" class="field-input" required maxlength="160" placeholder="Neighborhood, city, country" />
+        </label>
+        <div class="place-controls">
+          <label>Business type<select id="placeCategory" class="field-select"></select></label>
+          <button class="btn btn-primary" type="submit">Search</button>
+        </div>
+      </form>
+      <div id="placeResults" aria-live="polite"></div>
+      <div class="place-caption">Only businesses inside the mapped boundary or with a matching local address qualify. Coverage varies by area. Data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</div>
     </div>
   </div>
 
@@ -2042,10 +2083,98 @@ export function renderDashboardHtml(): string {
       { id: 'boutique', label: 'Boutiques' },
       { id: 'cafe', label: 'Cafes' },
       { id: 'car_repair', label: 'Auto repair' },
-      { id: 'plumber', label: 'Plumbers' }
+      { id: 'plumber', label: 'Plumbers' },
+      { id: 'doctor', label: 'Doctors' }, { id: 'spa', label: 'Spas' },
+      { id: 'accountant', label: 'Accountants' }, { id: 'bakery', label: 'Bakeries' },
+      { id: 'florist', label: 'Florists' }, { id: 'jewelry', label: 'Jewelry' },
+      { id: 'clothes', label: 'Clothing stores' }, { id: 'furniture', label: 'Furniture' },
+      { id: 'gift', label: 'Gift shops' }, { id: 'coworking', label: 'Coworking spaces' },
+      { id: 'shop', label: 'General stores' }
     ];
 
-    const QUICK_CITIES = ['New York', 'London', 'Toronto', 'Austin', 'Sydney', 'Berlin'];
+    const QUICK_CITIES = ['New York, NY, US', 'London, England, GB', 'Toronto, Ontario, Canada',
+      'Austin, Texas, US', 'Sydney, NSW, Australia', 'Berlin, Germany'];
+
+    const finder = document.getElementById('placeFinder');
+    const placeForm = document.getElementById('placeForm');
+    const placeInput = document.getElementById('placeInput');
+    const placeCategory = document.getElementById('placeCategory');
+    const placeResults = document.getElementById('placeResults');
+    for (const c of BUSINESS_CATEGORIES) placeCategory.add(new Option(c.label, c.id));
+    placeCategory.value = 'restaurant';
+    let lookup;
+    function openPlaceFinder() {
+      closeMenus();
+      finder.classList.add('open');
+      requestAnimationFrame(() => placeInput.focus());
+    }
+    function clearPlaceResults() {
+      lookup?.abort();
+      placeResults.replaceChildren();
+    }
+    function closePlaceFinder() {
+      clearPlaceResults();
+      finder.classList.remove('open');
+    }
+    finder.addEventListener('click', e => { if (e.target === finder) closePlaceFinder(); });
+    placeForm.addEventListener('input', clearPlaceResults);
+    placeForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      clearPlaceResults();
+      const location = placeInput.value.trim(), category = placeCategory.value;
+      if (!location) return placeInput.focus();
+      lookup = new AbortController();
+      const { signal } = lookup;
+      placeResults.innerHTML = '<p class="place-caption">Checking the area and business addresses...</p>';
+      try {
+        const data = await api('/api/local-search?' + new URLSearchParams({ location, category }), { signal });
+        if (signal.aborted) return;
+        const proof = data.method === 'boundary' ? 'Inside the mapped boundary' : 'Exact address matches';
+        placeResults.innerHTML = '<p class="place-caption"><strong>' + esc(data.label) + '</strong><br>' +
+          (data.businesses.length ? data.businesses.length + ' shown &middot; ' + proof :
+            'No verified matches. Try a different business type or check the location.') + '</p>';
+        if (data.businesses.length && !state.overview?.demoMode && state.overview?.configured) {
+          const scan = document.createElement('button');
+          scan.className = 'btn btn-primary btn-sm';
+          scan.textContent = 'Scan this area for leads';
+          scan.disabled = liveScan.running;
+          scan.onclick = () => {
+            closePlaceFinder();
+            triggerScan({ sources: ['local-business'], cities: [location], categories: [category] });
+          };
+          placeResults.append(scan);
+        }
+        for (const item of data.businesses) {
+          const row = document.createElement('article');
+          row.className = 'place-item';
+          row.innerHTML = '<strong>' + esc(item.title) + '</strong><span>' + esc(item.address) +
+            (item.phone ? ' &middot; ' + esc(item.phone) : '') + '</span><div>' +
+            '<a target="_blank" rel="noopener" href="' + esc(item.osmUrl) + '">View on map</a>' +
+            (item.website ? ' &nbsp; <a target="_blank" rel="noopener" href="' + esc(item.website) + '">Website</a>' : '') + '</div>';
+          placeResults.append(row);
+        }
+      } catch (error) {
+        if (!signal.aborted) placeResults.textContent = error.message;
+      }
+    });
+
+    function setAreaScope(runId, label) {
+      state.areaRun = runId;
+      document.getElementById('areaScope').hidden = !runId;
+      document.getElementById('areaText').textContent = label || '';
+      document.querySelectorAll('#exportMenu a').forEach(link => {
+        const url = new URL(link.href);
+        if (runId) url.searchParams.set('areaRun', runId);
+        else url.searchParams.delete('areaRun');
+        link.href = url.href;
+      });
+    }
+
+    function leaveArea() {
+      setAreaScope(null);
+      resetFilters();
+      switchTab('all');
+    }
 
     const WIZARD_SOURCES = [
       { key: 'exaBuyers', label: 'Exa AI search' },
@@ -2080,7 +2209,7 @@ export function renderDashboardHtml(): string {
     const leadSort = document.getElementById('leadSort');
 
     function hasActiveFilters() {
-      return Boolean(searchInput.value.trim() || tierFilter.value || sourceFilter.value);
+      return Boolean(state.areaRun || searchInput.value.trim() || tierFilter.value || sourceFilter.value);
     }
 
     function resetFilters() {
@@ -2156,7 +2285,7 @@ export function renderDashboardHtml(): string {
 
       // Each action appears in exactly one place on screen at any time
       document.getElementById('configBtn').classList.toggle('is-hidden', !configured || demo);
-      document.getElementById('clearMenu').classList.toggle('is-hidden', totalStored === 0 || demo);
+      document.getElementById('clearMenu').classList.toggle('is-hidden', !!state.areaRun || totalStored === 0 || demo);
       document.getElementById('exportMenu').classList.toggle('is-hidden', totalStored === 0);
       document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || (showingEmptyCanvas && !liveScan.running) || demo);
 
@@ -2195,7 +2324,7 @@ export function renderDashboardHtml(): string {
       document.getElementById('inboxTabs').innerHTML = tabs.map(t =>
         '<button type="button" aria-pressed="' + (state.activeTab === t.id) + '" class="inbox-tab ' + (state.activeTab === t.id ? 'active' : '') + '" onclick="switchTab(\\'' + t.id + '\\')">' +
           esc(t.label) +
-          (t.count > 0 ? '<span class="inbox-tab-count">' + t.count + '</span>' : '') +
+          (!state.areaRun && t.count > 0 ? '<span class="inbox-tab-count">' + t.count + '</span>' : '') +
         '</button>'
       ).join('');
     }
@@ -2269,6 +2398,7 @@ export function renderDashboardHtml(): string {
       const request = ++listRequest;
       const list = document.getElementById('leadList');
       const params = new URLSearchParams({ limit: pageSize, offset, sort: leadSort.value });
+      if (state.areaRun) params.set('areaRun', state.areaRun);
       if (searchInput.value.trim()) params.set('search', searchInput.value.trim());
       if (tierFilter.value) params.set('tier', tierFilter.value);
       if (sourceFilter.value) params.set('sourceId', sourceFilter.value);
@@ -2326,7 +2456,7 @@ export function renderDashboardHtml(): string {
           : state.activeTab === 'inbox'
             ? 'Inbox is clear.'
             : 'Nothing here yet.';
-        const reset = hasActiveFilters()
+        const reset = searchInput.value.trim() || tierFilter.value || sourceFilter.value
           ? '<button class="btn btn-sm" onclick="resetFilters();loadLeads()">Clear filters</button>' : '';
         el.innerHTML = '<div class="ledger-empty">' + msg + reset + '</div>';
         return;
@@ -2341,9 +2471,9 @@ export function renderDashboardHtml(): string {
           ? '<span class="budget-inline">' + esc(cleanBudget) + '</span>'
           : '';
         const sourceShort = SOURCE_SHORT_NAMES[lead.sourceId] || lead.sourceName;
-        const shortLoc = lead.location
+        const shortLoc = lead.contacts?.area?.query || (lead.location
           ? lead.location.split(',').slice(-2).join(',').trim().slice(0, 28)
-          : '';
+          : '');
         const sourceLabel = shortLoc ? (sourceShort + ' · ' + shortLoc) : sourceShort;
 
         return '<div class="ledger-row' + active + '" role="button" tabindex="0" onclick="selectLead(\\'' + esc(lead.id) + '\\')" onkeydown="if(event.key===\\'Enter\\'||event.key===\\' \\'){event.preventDefault();selectLead(\\'' + esc(lead.id) + '\\');}">' +
@@ -2363,6 +2493,12 @@ export function renderDashboardHtml(): string {
       const configured = Boolean(state.overview?.configured);
       const totalStored = state.overview?.stats?.total ?? 0;
 
+      if (state.areaRun) {
+        document.getElementById('inspector').innerHTML =
+          '<div class="empty-canvas"><h1 class="empty-heading">No matching leads in this area</h1>' +
+          '<div class="empty-actions"><button class="btn" onclick="openPlaceFinder()">Find local businesses</button></div></div>';
+        return;
+      }
       if (!configured && !hasActiveFilters()) {
         document.getElementById('inspector').innerHTML =
           '<div class="empty-canvas">' +
@@ -2448,6 +2584,13 @@ export function renderDashboardHtml(): string {
       }
       if (contacts.authorHandle) {
         contactRows.push('<div class="contact-entry"><span class="contact-key">Handle</span><span class="contact-val">' + esc(contacts.authorHandle) + '</span></div>');
+      }
+      if (contacts.area) {
+        const proof = contacts.area.method === 'boundary' ? 'Inside boundary' : 'Matching address';
+        contactRows.push('<div class="contact-entry"><span class="contact-key">' + proof +
+          '</span><a target="_blank" rel="noopener" class="contact-val" href="https://www.openstreetmap.org/?mlat=' +
+          encodeURIComponent(contacts.area.lat) + '&amp;mlon=' + encodeURIComponent(contacts.area.lon) + '">' +
+          esc(contacts.area.query) + ' &nearr;</a></div>');
       }
       if (lead.location || contacts.location) {
         contactRows.push('<div class="contact-entry"><span class="contact-key">Location</span><span class="contact-val">' + esc(lead.location || contacts.location) + '</span></div>');
@@ -2706,6 +2849,7 @@ export function renderDashboardHtml(): string {
     }
 
     async function showResult(lead) {
+      if (state.areaRun !== lead.contacts?.area?.runId) setAreaScope(null);
       resetFilters();
       state.activeTab = lead.status === 'dismissed' ? 'dismissed' : 'all';
       leadSort.value = 'newest';
@@ -2780,7 +2924,7 @@ export function renderDashboardHtml(): string {
         .map(s => s.id);
       document.getElementById('newScanBody').replaceChildren();
       scanDraft.focus = '';
-      scanDraft.selectedSourceIds = enabledIds.length > 0 ? [...enabledIds] : [];
+      scanDraft.selectedSourceIds = enabledIds.includes('local-business') ? ['local-business'] : enabledIds;
       scanDraft.cities = [...(cfg.sources.localBusiness.locations || [])];
       scanDraft.categories = cfg.sources.localBusiness.categories?.length
         ? [...cfg.sources.localBusiness.categories]
@@ -2798,14 +2942,16 @@ export function renderDashboardHtml(): string {
     function toggleScanDraftSource(sourceId) {
       const idx = scanDraft.selectedSourceIds.indexOf(sourceId);
       if (idx >= 0) scanDraft.selectedSourceIds.splice(idx, 1);
-      else scanDraft.selectedSourceIds.push(sourceId);
+      else if (sourceId === 'local-business' || scanDraft.selectedSourceIds.includes('local-business')) {
+        scanDraft.selectedSourceIds = [sourceId];
+      } else scanDraft.selectedSourceIds.push(sourceId);
       renderNewScanModal();
     }
 
     function toggleScanDraftCity(city) {
       const idx = scanDraft.cities.findIndex(c => c.toLowerCase() === city.toLowerCase());
       if (idx >= 0) scanDraft.cities.splice(idx, 1);
-      else scanDraft.cities.push(city);
+      else scanDraft.cities = [city];
       renderNewScanModal();
     }
 
@@ -2814,9 +2960,7 @@ export function renderDashboardHtml(): string {
       const val = (input?.value || '').trim();
       if (!val) return;
       input.value = '';
-      if (!scanDraft.cities.some(c => c.toLowerCase() === val.toLowerCase())) {
-        scanDraft.cities.push(val);
-      }
+      scanDraft.cities = [val];
       renderNewScanModal();
     }
 
@@ -2912,13 +3056,13 @@ export function renderDashboardHtml(): string {
 
         localBlock =
           '<div class="wizard-sublabel" style="display:flex;align-items:center;justify-content:space-between;">' +
-            '<span>City' + (scanDraft.cities.length ? (' (' + esc(scanDraft.cities.join(', ')) + ')') : '') + '</span>' +
+            '<span>Location' + (scanDraft.cities.length ? (' (' + esc(scanDraft.cities.join(', ')) + ')') : '') + '</span>' +
             (scanDraft.cities.length ? '<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 10px;font-size:12.5px;" onclick="clearScanDraftCities()">Clear cities</button>' : '') +
           '</div>' +
           '<div class="pill-cloud">' + cityPills + '</div>' +
           '<div class="inline-add">' +
-            '<input id="scanCityInput" class="field-input" type="text" placeholder="Type any city or neighborhood..." oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftCity();}" />' +
-            '<button type="button" class="btn" onclick="addScanDraftCity()">Add</button>' +
+            '<input id="scanCityInput" class="field-input" type="text" placeholder="Neighborhood, city, country" oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftCity();}" />' +
+            '<button type="button" class="btn" onclick="addScanDraftCity()">Use location</button>' +
           '</div>' +
           '<div class="wizard-sublabel">Business types</div>' +
           '<div class="pill-cloud">' + catPills + '</div>';
@@ -2951,6 +3095,7 @@ export function renderDashboardHtml(): string {
         '<input id="scanFocusInput" class="field-input wizard-input-lg" type="text" placeholder="Leave blank for profile, or type a niche..." value="' + esc(scanDraft.focus) + '" oninput="updateScanFocus(this.value)" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();confirmStartScan();}" />' +
         '<div class="wizard-sublabel">Sources</div>' +
         '<div class="pill-cloud">' + sourcePills + '</div>' +
+        '<p class="place-caption">Local searches run separately from web sources. Typing a location replaces the selected area.</p>' +
         localBlock +
         domainBlock +
         clearToggle;
@@ -2969,7 +3114,7 @@ export function renderDashboardHtml(): string {
       if (scanDraft.selectedSourceIds.length === 0) {
         missingHint = 'Pick at least one source';
       } else if (localSelected && scanDraft.cities.length === 0 && !typedCity) {
-        missingHint = 'Pick or type a city';
+        missingHint = 'Enter a location';
       } else if (localSelected && scanDraft.categories.length === 0) {
         missingHint = 'Pick a business type';
       } else if (domainSelected && scanDraft.domains.length === 0 && !typedDomain) {
@@ -2987,8 +3132,8 @@ export function renderDashboardHtml(): string {
     function confirmStartScan() {
       // Auto-capture any typed city/domain even if user didn't click Add first
       const pendingCity = document.getElementById('scanCityInput')?.value?.trim();
-      if (pendingCity && !scanDraft.cities.some(c => c.toLowerCase() === pendingCity.toLowerCase())) {
-        scanDraft.cities.push(pendingCity);
+      if (pendingCity) {
+        scanDraft.cities = [pendingCity];
       }
       const pendingDomain = document.getElementById('scanDomainInput')?.value?.trim();
       if (pendingDomain && !scanDraft.domains.includes(pendingDomain)) {
@@ -3024,10 +3169,13 @@ export function renderDashboardHtml(): string {
         return;
       }
 
-      const selectedIds = scanOptions?.sources?.length
+      let selectedIds = scanOptions?.sources?.length
         ? scanOptions.sources
         : (state.overview.sources || []).filter(s => s.enabled).map(s => s.id);
 
+      const localOnly = selectedIds.includes('local-business');
+      if (localOnly) selectedIds = ['local-business'];
+      const areaLabel = (scanOptions?.cities || state.overview.config?.sources?.localBusiness?.locations || []).join(' / ');
       if (selectedIds.length === 0) {
         showBanner('Pick at least one source before scanning.', true);
         openNewScanModal();
@@ -3084,6 +3232,18 @@ export function renderDashboardHtml(): string {
       let summary;
       function receive(ev) {
         if (ev.type === 'scan_start') {
+          setAreaScope(localOnly ? ev.runId : null, areaLabel);
+          if (localOnly) {
+            resetFilters();
+            state.activeTab = 'all';
+            state.selectedId = null;
+            state.leads = [];
+            listRequest++;
+            renderInboxTabs();
+            renderLedger();
+            renderEmptyCanvas();
+            syncTopbarControls();
+          }
           if (scanOptions?.clearFirst) {
             state.drafts.clear();
             state.leads = [];
@@ -3162,7 +3322,17 @@ export function renderDashboardHtml(): string {
         }
         heading = summary.newLeads + ' new, ' + summary.updatedLeads + ' updated';
         dot.className = 'pulse-dot is-done';
-        if (summary.newLeads && document.getElementById('scanModal').classList.contains('open')) {
+        if (localOnly) {
+          const issue = summary.sources.find(source => source.error)?.error;
+          if (issue) {
+            heading = 'Location search failed';
+            dot.className = 'pulse-dot is-error';
+            liveScan.feed.unshift({ kind: 'log', text: issue });
+            showBanner(issue, true);
+          } else if (!summary.totalQualified) {
+            heading = summary.totalFetched ? 'No matches passed your profile filters' : 'No verified businesses found';
+          }
+        } else if (summary.newLeads && document.getElementById('scanModal').classList.contains('open')) {
           resetFilters();
           state.activeTab = 'inbox';
           leadSort.value = 'newest';
@@ -3283,6 +3453,7 @@ export function renderDashboardHtml(): string {
           body: JSON.stringify({ url, businessCategory, saveToDb: true })
         });
         if (res.lead) {
+          setAreaScope(null);
           if (res.demoMode) {
             state.selectedId = res.lead.id;
             renderDossier(res.lead);
@@ -3350,7 +3521,7 @@ export function renderDashboardHtml(): string {
       if (e.key === 'Tab') {
         const modal = document.querySelector('.modal-backdrop.open');
         if (!modal) return;
-        const controls = [...modal.querySelectorAll('button:enabled, input:enabled, textarea:enabled, summary, a[href]')]
+        const controls = [...modal.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href]')]
           .filter(el => el.getClientRects().length > 0);
         const first = controls[0];
         const last = controls.at(-1);
@@ -3368,6 +3539,7 @@ export function renderDashboardHtml(): string {
       }
       if (e.key === 'Escape') {
         closeAuthModal();
+        closePlaceFinder();
         closeNewScanModal();
         closeConfigModal();
         closeScanModal();
@@ -3388,9 +3560,7 @@ export function renderDashboardHtml(): string {
         const pendingDomain = document.getElementById('customDomainInput')?.value.trim();
         if (document.getElementById('customSkillInput')?.value.trim()) addCustomSkill();
         const sources = state.draftConfig.sources;
-        if (pendingCity && !sources.localBusiness.locations.some(city => city.toLowerCase() === pendingCity.toLowerCase())) {
-          sources.localBusiness.locations.push(pendingCity);
-        }
+        if (pendingCity) sources.localBusiness.locations = [pendingCity];
         if (pendingDomain && !sources.domainAudit.domains.includes(pendingDomain)) {
           sources.domainAudit.domains.push(pendingDomain);
         }
@@ -3466,7 +3636,13 @@ export function renderDashboardHtml(): string {
     }
 
     function toggleSource(key) {
-      state.draftConfig.sources[key].enabled = !state.draftConfig.sources[key].enabled;
+      const sources = state.draftConfig.sources;
+      sources[key].enabled = !sources[key].enabled;
+      if (sources[key].enabled && key === 'localBusiness') {
+        for (const source of WIZARD_SOURCES) {
+          if (source.key !== key && sources[source.key]) sources[source.key].enabled = false;
+        }
+      } else if (sources[key].enabled) sources.localBusiness.enabled = false;
       renderWizard();
     }
 
@@ -3482,7 +3658,7 @@ export function renderDashboardHtml(): string {
       const list = state.draftConfig.sources.localBusiness.locations;
       const idx = list.findIndex(c => c.toLowerCase() === city.toLowerCase());
       if (idx >= 0) list.splice(idx, 1);
-      else list.push(city);
+      else state.draftConfig.sources.localBusiness.locations = [city];
       renderWizard();
     }
 
@@ -3491,9 +3667,7 @@ export function renderDashboardHtml(): string {
       const val = (input?.value || '').trim();
       if (!val) return;
       input.value = '';
-      if (!state.draftConfig.sources.localBusiness.locations.some(c => c.toLowerCase() === val.toLowerCase())) {
-        state.draftConfig.sources.localBusiness.locations.push(val);
-      }
+      state.draftConfig.sources.localBusiness.locations = [val];
       renderWizard();
     }
 
@@ -3591,11 +3765,11 @@ export function renderDashboardHtml(): string {
           localBlock =
             '<div class="wizard-sublabel">Business types</div>' +
             '<div class="pill-cloud">' + catPills + '</div>' +
-            '<div class="wizard-sublabel">Cities</div>' +
+            '<div class="wizard-sublabel">Location</div>' +
             '<div class="pill-cloud">' + cityPills + '</div>' +
             '<div class="inline-add">' +
-              '<input id="customCityInput" class="field-input" type="text" placeholder="Add your city..." onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addCustomCity();}" />' +
-              '<button type="button" class="btn" onclick="addCustomCity()">Add</button>' +
+              '<input id="customCityInput" class="field-input" type="text" placeholder="Neighborhood, city, country" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addCustomCity();}" />' +
+              '<button type="button" class="btn" onclick="addCustomCity()">Use location</button>' +
             '</div>';
         }
 
@@ -3628,7 +3802,8 @@ export function renderDashboardHtml(): string {
         body.innerHTML =
           '<h2 id="wizardQuestion" class="wizard-question">Where should we look?</h2>' +
           '<div class="pill-cloud">' + sourcePills + '</div>' +
-          localBlock +
+          '<p class="place-caption">Local searches run separately from web sources. Typing a location replaces the selected area.</p>' +
+        localBlock +
           domainBlock +
           feedBlock;
       } else {
@@ -3804,6 +3979,8 @@ export function renderDashboardHtml(): string {
     });
 
     function resetWorkspaceView() {
+      setAreaScope(null);
+      clearPlaceResults();
       listRequest++;
       state.selectedId = null;
       state.activeTab = 'inbox';

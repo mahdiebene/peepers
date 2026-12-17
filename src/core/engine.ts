@@ -31,6 +31,7 @@ function mergeContacts(candidate: RawCandidate): ContactInfo {
   const auditContacts = candidate.audit?.contacts;
   const sourceContacts = candidate.contacts;
   return {
+    area: sourceContacts?.area,
     email: sourceContacts?.email ?? auditContacts?.email,
     phone: sourceContacts?.phone ?? auditContacts?.phone,
     website: sourceContacts?.website ?? auditContacts?.website ?? candidate.websiteUrl,
@@ -43,6 +44,13 @@ function mergeContacts(candidate: RawCandidate): ContactInfo {
   };
 }
 
+export function selectScanSources(registry: SourceRegistry, config: PeepersConfig, only?: string[]) {
+  const selected = registry.list().filter(plugin => only?.length ? only.includes(plugin.id) : plugin.isEnabled(config));
+  // An area search can only include providers that verify each location.
+  return selected.some(p => p.id === 'local-business')
+    ? selected.filter(p => p.id === 'local-business') : selected;
+}
+
 export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunSummary> {
   const { config, db } = options;
   const registry = options.registry ?? createDefaultSourceRegistry();
@@ -50,13 +58,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
   const startedAt = new Date().toISOString();
   const runId = `run_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
-  const allPlugins = registry.list();
-  const selectedPlugins = allPlugins.filter((plugin) => {
-    if (options.onlySources && options.onlySources.length > 0) {
-      return options.onlySources.includes(plugin.id);
-    }
-    return plugin.isEnabled(config);
-  });
+  const selectedPlugins = selectScanSources(registry, config, options.onlySources);
 
   const emit = options.onEvent ?? (() => undefined);
 
@@ -112,6 +114,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
 
       for (const candidate of candidates) {
         if (options.signal?.aborted) break;
+        if (candidate.contacts?.area) candidate.contacts.area.runId = runId;
         const qualification = qualifyCandidate(candidate, config.profile);
         if (!qualification.accepted) {
           metrics.rejected++;

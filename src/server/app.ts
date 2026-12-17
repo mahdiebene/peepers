@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import type { CustomerType, LeadStatus, LeadTier, PeepersConfig } from '../types.js';
 import { saveConfig } from '../config/loader.js';
 import { buildConfigFromPreset, listPresets } from '../config/presets.js';
-import { auditSingleWebsiteAsLead, runCustomerScan } from '../core/engine.js';
+import { geocodeLocation, LocationError } from '../sources/geography.js';
+import { CATEGORY_SEARCH_LABEL, findLocalBusinesses } from '../sources/local-business.js';
+import { auditSingleWebsiteAsLead, runCustomerScan, selectScanSources } from '../core/engine.js';
 import { exportLeadsAsCsv, exportLeadsAsJson, exportLeadsAsMarkdown } from '../exporters/index.js';
 import { resolveExaApiKey } from '../sources/exa-buyers.js';
 import { createDefaultSourceRegistry, type SourceRegistry } from '../sources/registry.js';
@@ -111,6 +113,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
     Number(process.env.PEEPERS_AUDIT_RATE_LIMIT) || 20,
     10 * 60 * 1000
   );
+  const localLimiter = new SlidingWindowLimiter(18, 10 * 60 * 1000);
   const scanLimiter = new SlidingWindowLimiter(
     Number(process.env.PEEPERS_SCAN_RATE_LIMIT) || 12,
     10 * 60 * 1000
@@ -400,6 +403,34 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/local-search') {
+        if (!enforceRateLimit(localLimiter, clientIp, res)) return;
+        const location = url.searchParams.get('location')?.trim();
+        const category = url.searchParams.get('category') ?? '';
+        if (!location || location.length > 160 || location.includes(';') || !Object.hasOwn(CATEGORY_SEARCH_LABEL, category)) {
+          sendJson(res, 400, { error: 'Enter one place and choose a business category.' });
+          return;
+        }
+        const controller = new AbortController();
+        res.on('close', () => controller.abort());
+        try {
+          const area = await geocodeLocation(location, controller.signal);
+          if (res.destroyed) return;
+          const matches = await findLocalBusinesses(area, category, 15, controller.signal);
+          sendJson(res, 200, {
+            label: area.label, method: area.polygons.length ? 'boundary' : 'address',
+            businesses: matches.map(b => ({
+              title: b.title, address: b.location, osmUrl: b.contacts?.area?.osmUrl,
+              website: b.websiteUrl, phone: b.contacts?.phone
+            }))
+          });
+        } catch (error) {
+          if (error instanceof LocationError) sendJson(res, 422, { error: error.message });
+          else sendJson(res, 503, { error: 'Map service unavailable. Please try again shortly.' });
+        }
+        return;
+      }
+
       // ==================== WORKSPACE API ROUTES ====================
       const needsConfig = !pathname.startsWith('/api/leads');
       const ws = await resolveWorkspace(req, res, needsConfig);
@@ -499,6 +530,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           return;
         }
         const filters: LeadQueryFilters = {
+          areaRun: url.searchParams.get('areaRun') ?? undefined,
           status, statuses, tier, customerType, sourceId, search, minScore, offset,
           sort: url.searchParams.get('sort') === 'newest' ? 'newest' : 'score',
           limit: limit + 1
@@ -638,9 +670,14 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           };
         }
 
-        let activeSources = onlySources
-          ? registry.list().filter((s) => onlySources!.includes(s.id))
-          : registry.list().filter((s) => s.isEnabled(scanConfig));
+        if (url.searchParams.has('cities')) {
+          if (!citiesParam.length) {
+            sendJson(res, 400, { error: 'Enter a location.' });
+            return;
+          }
+          onlySources = ['local-business'];
+        }
+        let activeSources = selectScanSources(registry, scanConfig, onlySources);
 
         // Enforce Exa daily quota in hosted mode (or whenever EXA_DAILY_USER_LIMIT applies)
         let consumeExaThisRun = false;
@@ -749,21 +786,27 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           });
           return;
         }
-        const enabledSources = registry.list().filter((s) => s.isEnabled(ws.config));
-        if (enabledSources.length === 0) {
-          sendJson(res, 400, {
-            error: 'No customer sources are active. Enable at least one source (and add a city for local businesses).',
-            needsSetup: true
-          });
-          return;
-        }
-        if (!enforceRateLimit(scanLimiter, `scan:${ws.scanKey}`, res)) return;
-
-        const body = (await readJsonBody(req)) as { sources?: string[]; notify?: boolean };
+        if (!enforceRateLimit(scanLimiter, 'scan:' + ws.scanKey, res)) return;
+        const body = (await readJsonBody(req)) as {
+          sources?: string[]; notify?: boolean; cities?: string[]; categories?: string[];
+        };
         let onlySources = Array.isArray(body.sources) ? body.sources : undefined;
-        const selected = onlySources
-          ? registry.list().filter((s) => onlySources!.includes(s.id))
-          : enabledSources;
+        let scanConfig = ws.config;
+        if (body.cities !== undefined) {
+          if (!Array.isArray(body.cities) || !body.cities.length ||
+              !body.cities.every(v => typeof v === 'string' && v.trim()) ||
+              (body.categories !== undefined && (!Array.isArray(body.categories) ||
+                !body.categories.length || !body.categories.every(v => typeof v === 'string' && v.trim())))) {
+            sendJson(res, 400, { error: 'Specify locations and categories as nonempty lists.' });
+            return;
+          }
+          onlySources = ['local-business'];
+          scanConfig = { ...ws.config, sources: { ...ws.config.sources, localBusiness: {
+            ...ws.config.sources.localBusiness, enabled: true, locations: body.cities,
+            categories: body.categories ?? ws.config.sources.localBusiness.categories
+          } } };
+        }
+        const selected = selectScanSources(registry, scanConfig, onlySources);
 
         if (selected.length === 0) {
           sendJson(res, 400, { error: 'Select a valid customer source.' });
@@ -802,7 +845,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             }
           }
           const summary = await runCustomerScan({
-            config: ws.config,
+            config: scanConfig,
             db: ws.store!,
             registry,
             onlySources,
@@ -873,9 +916,10 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       if (method === 'GET' && pathname === '/api/export') {
         const format = (url.searchParams.get('format') ?? 'csv').toLowerCase();
         const status = (url.searchParams.get('status') ?? 'all') as LeadStatus | 'all';
+        const areaRun = url.searchParams.get('areaRun') ?? undefined;
         const leads = ws.demoMode
-          ? queryDemoLeads({ status, limit: Number.MAX_SAFE_INTEGER })
-          : await ws.store!.listLeads({ status, limit: Number.MAX_SAFE_INTEGER });
+          ? queryDemoLeads({ status, areaRun, limit: Number.MAX_SAFE_INTEGER })
+          : await ws.store!.listLeads({ status, areaRun, limit: Number.MAX_SAFE_INTEGER });
 
         if (format === 'json') {
           res.writeHead(200, {

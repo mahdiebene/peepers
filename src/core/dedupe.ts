@@ -20,9 +20,11 @@ export function canonicalizeUrl(raw: string): string {
 
 export function buildCandidateFingerprint(candidate: RawCandidate): string {
   let key: string;
-  if (candidate.customerType === 'smb-business') {
-    const biz = candidate.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const loc = (candidate.location ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (candidate.sourceId === 'local-business' && candidate.rawMeta?.osmId) {
+    key = 'osm:' + candidate.rawMeta.osmId;
+  } else if (candidate.customerType === 'smb-business') {
+    const biz = candidate.title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    const loc = (candidate.location ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
     const web = candidate.websiteUrl ? canonicalizeUrl(candidate.websiteUrl) : 'no-web';
     key = `smb:${biz}|${loc}|${web}`;
   } else {

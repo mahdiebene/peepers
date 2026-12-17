@@ -1,6 +1,7 @@
 import type { CustomerLead, CustomerType, LeadStatus, LeadTier, ScanRunSummary } from '../types.js';
 
 export interface LeadQueryFilters {
+  areaRun?: string;
   status?: LeadStatus | 'all';
   statuses?: LeadStatus[];
   sort?: 'score' | 'newest';

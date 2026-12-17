@@ -363,6 +363,7 @@ export class SupabaseLeadStore implements LeadStore {
       let query = this.client.from('leads').select('*').eq('user_id', this.userId);
       if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
       if (filters.statuses?.length) query = query.in('status', filters.statuses);
+      if (filters.areaRun) query = query.eq('contacts->area->>runId', filters.areaRun);
       if (filters.tier && filters.tier !== 'all') query = query.eq('tier', filters.tier);
       if (filters.customerType && filters.customerType !== 'all') {
         query = query.eq('customer_type', filters.customerType);

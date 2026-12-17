@@ -1,6 +1,7 @@
+import { geocodeLocation, nominatim, verifyPosition, type Area } from './geography.js';
 import type { ContactInfo, LeadSourceContext, LeadSourcePlugin, RawCandidate } from '../types.js';
 import { auditWebsite } from '../core/auditor.js';
-import { mapWithConcurrency, normalizeUrl, safeFetchText, sleep } from '../utils/http.js';
+import { mapWithConcurrency, normalizeUrl, safeFetchText } from '../utils/http.js';
 
 interface OsmTagRule {
   key: string;
@@ -39,7 +40,7 @@ const CATEGORY_OSM_MAP: Record<string, OsmTagRule[]> = {
   shop: [{ key: 'shop', value: 'general' }]
 };
 
-const CATEGORY_SEARCH_LABEL: Record<string, string> = {
+export const CATEGORY_SEARCH_LABEL: Record<string, string> = {
   dentist: 'dentist',
   clinic: 'clinic',
   doctor: 'doctor',
@@ -101,11 +102,6 @@ const OVERPASS_MIRRORS = [
   'https://overpass.private.coffee/api/interpreter'
 ];
 
-interface NominatimGeoResult {
-  display_name: string;
-  boundingbox?: [string, string, string, string]; // [south, north, west, east]
-}
-
 export interface NominatimPoiResult {
   place_id?: number;
   osm_type?: 'node' | 'way' | 'relation' | string;
@@ -131,11 +127,13 @@ interface OverpassElement {
 
 interface OverpassResponse {
   elements?: OverpassElement[];
+  remark?: string;
 }
 
 export function resolveOsmRules(category: string): OsmTagRule[] {
   const clean = category.trim().toLowerCase().replace(/[\s-]+/g, '_');
-  if (CATEGORY_OSM_MAP[clean]) {
+  if (!/^[a-z0-9_]+$/.test(clean)) return [];
+  if (Object.hasOwn(CATEGORY_OSM_MAP, clean)) {
     return CATEGORY_OSM_MAP[clean];
   }
   return [
@@ -147,96 +145,7 @@ export function resolveOsmRules(category: string): OsmTagRule[] {
 
 function isGenericName(name: string): boolean {
   const normalized = name.trim().toLowerCase().replace(/\s+/g, ' ');
-  return normalized.length < 3 || GENERIC_PLACEHOLDER_NAMES.has(normalized);
-}
-
-function clampBbox(bbox: [number, number, number, number]): [number, number, number, number] {
-  const [south, north, west, east] = bbox;
-  const maxSpan = 0.45;
-  const latCenter = (south + north) / 2;
-  const lonCenter = (west + east) / 2;
-  const halfLat = Math.max(0.04, Math.min((north - south) / 2, maxSpan / 2));
-  const halfLon = Math.max(0.04, Math.min((east - west) / 2, maxSpan / 2));
-  return [latCenter - halfLat, latCenter + halfLat, lonCenter - halfLon, lonCenter + halfLon];
-}
-
-async function geocodeLocation(
-  location: string,
-  signal?: AbortSignal
-): Promise<{ label: string; bbox: [number, number, number, number] } | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(location)}`;
-  const res = await safeFetchText(url, {
-    timeoutMs: 10000,
-    headers: { Accept: 'application/json' },
-    signal
-  });
-  if (!res.ok) return null;
-  const results = JSON.parse(res.text) as NominatimGeoResult[];
-  const first = results[0];
-  if (!first?.boundingbox) return null;
-  const [south, north, west, east] = first.boundingbox.map(Number);
-  return {
-    label: first.display_name,
-    bbox: clampBbox([south, north, west, east])
-  };
-}
-
-async function queryNominatimPois(
-  location: string,
-  bbox: [number, number, number, number],
-  category: string,
-  limit: number,
-  signal?: AbortSignal
-): Promise<NominatimPoiResult[]> {
-  const cleanCat = category.trim().toLowerCase().replace(/[\s-]+/g, '_');
-  const searchTerm = CATEGORY_SEARCH_LABEL[cleanCat] ?? category.replace(/_/g, ' ');
-  const [south, north, west, east] = bbox;
-  const viewbox = `${west.toFixed(5)},${north.toFixed(5)},${east.toFixed(5)},${south.toFixed(5)}`;
-  const fetchLimit = Math.min(Math.max(limit * 2, 18), 40);
-
-  // 1. Bounded viewbox search guarantees results stay inside the requested city/area
-  const boundedUrl =
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&extratags=1&addressdetails=1` +
-    `&bounded=1&viewbox=${encodeURIComponent(viewbox)}&limit=${fetchLimit}&q=${encodeURIComponent(searchTerm)}`;
-
-  const boundedRes = await safeFetchText(boundedUrl, {
-    timeoutMs: 10000,
-    headers: { Accept: 'application/json' },
-    signal
-  });
-
-  const combined: NominatimPoiResult[] = [];
-  if (boundedRes.ok && boundedRes.text.trim().startsWith('[')) {
-    try {
-      const parsed = JSON.parse(boundedRes.text) as NominatimPoiResult[];
-      combined.push(...parsed);
-    } catch {
-      // Ignore malformed JSON
-    }
-  }
-
-  // 2. If bounded search returned sparse results, run "<category> in <city>" inside the same viewbox
-  if (combined.length < Math.min(limit, 6) && !signal?.aborted) {
-    await sleep(1050);
-    const phraseUrl =
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&extratags=1&addressdetails=1` +
-      `&viewbox=${encodeURIComponent(viewbox)}&limit=${fetchLimit}&q=${encodeURIComponent(`${searchTerm} in ${location}`)}`;
-    try {
-      const phraseRes = await safeFetchText(phraseUrl, {
-        timeoutMs: 10000,
-        headers: { Accept: 'application/json' },
-        signal
-      });
-      if (phraseRes.ok && phraseRes.text.trim().startsWith('[')) {
-        const parsed = JSON.parse(phraseRes.text) as NominatimPoiResult[];
-        combined.push(...parsed);
-      }
-    } catch {
-      // Keep bounded results
-    }
-  }
-
-  return combined;
+  return !normalized || GENERIC_PLACEHOLDER_NAMES.has(normalized);
 }
 
 export function buildCandidateFromNominatimPoi(
@@ -265,8 +174,8 @@ export function buildCandidateFromNominatimPoi(
     .map((v) => (v.startsWith('http') ? v : `https://${v}`));
 
   const streetPart = [addr.house_number, addr.road].filter(Boolean).join(' ');
-  const areaPart = addr.suburb || addr.neighbourhood || addr.quarter || addr.city_district;
-  const cityPart = addr.city || addr.town || addr.village || addr.state_district || locationLabel;
+  const areaPart = addr.neighbourhood || addr.quarter || addr.suburb || addr.city_district;
+  const cityPart = addr.city || addr.town || addr.village || addr.state_district;
   const address = [streetPart, areaPart, cityPart].filter(Boolean).join(', ') || locationLabel;
 
   const osmType = poi.osm_type && ['node', 'way', 'relation'].includes(poi.osm_type) ? poi.osm_type : 'node';
@@ -324,9 +233,10 @@ async function queryOverpassBestEffort(
     ])
     .join('\n  ');
 
-  const query = `[out:json][timeout:8];\n(\n  ${clauses}\n);\nout center ${Math.max(limit * 2, 20)};`;
+  const query = `[out:json][timeout:8];\n(\n  ${clauses}\n);\nout center ${Math.min(350, Math.max(limit * 5, 120))};`;
 
   for (const endpoint of OVERPASS_MIRRORS) {
+    if (signal?.aborted) break;
     try {
       const res = await safeFetchText(endpoint, {
         method: 'POST',
@@ -343,14 +253,14 @@ async function queryOverpassBestEffort(
         continue;
       }
       const parsed = JSON.parse(trimmed) as OverpassResponse;
-      if (Array.isArray(parsed.elements) && parsed.elements.length > 0) {
+      if (Array.isArray(parsed.elements) && (!parsed.remark || parsed.elements.length > 0)) {
         return parsed.elements;
       }
     } catch {
       // Try next mirror silently — Nominatim handles discovery reliably
     }
   }
-  return [];
+  throw new Error("Business lookup unavailable.");
 }
 
 export function buildOsmCandidateFromElement(
@@ -371,6 +281,7 @@ export function buildOsmCandidateFromElement(
     tags['addr:housenumber'] && tags['addr:street']
       ? `${tags['addr:housenumber']} ${tags['addr:street']}`
       : tags['addr:street'],
+    tags['addr:neighbourhood'] || tags['addr:suburb'] || tags['addr:place'],
     tags['addr:city'],
     tags['addr:state']
   ].filter(Boolean);
@@ -384,11 +295,6 @@ export function buildOsmCandidateFromElement(
   ]
     .filter((v): v is string => Boolean(v))
     .map((v) => (v.startsWith('http') ? v : `https://${v}`));
-
-  // Keep businesses that have a website, contact info, OR a real street address
-  if (!websiteUrl && !phone && !email && socialLinks.length === 0 && addressParts.length === 0) {
-    return null;
-  }
 
   const osmUrl = `https://www.openstreetmap.org/${el.type}/${el.id}`;
   const contacts: Partial<ContactInfo> = {
@@ -425,6 +331,50 @@ export function buildOsmCandidateFromElement(
   };
 }
 
+export function verifiedCandidates(
+  area: Area, category: string, pois: NominatimPoiResult[], elements: OverpassElement[]
+) {
+  const matches = new Map<string, RawCandidate>();
+  const rules = resolveOsmRules(category);
+  const add = (candidate: RawCandidate | null, proof: ReturnType<typeof verifyPosition>) => {
+    if (!candidate || !proof) return;
+    const osmUrl = String(candidate.rawMeta?.osmUrl);
+    if (matches.has(osmUrl)) return;
+    candidate.contacts = { ...candidate.contacts, area: { query: area.query, label: area.label, osmUrl, ...proof } };
+    matches.set(osmUrl, candidate);
+  };
+  for (const p of pois) {
+    if (!p.osm_id || !p.name || !['node','way','relation'].includes(p.osm_type ?? '') ||
+        !rules.some(r => r.key === p.category && r.value === p.type)) continue;
+    const proof = verifyPosition(area, p.lat, p.lon, p.address ?? {});
+    if (proof) add(buildCandidateFromNominatimPoi(p, category, area.query), proof);
+  }
+  for (const el of elements) {
+    if (!el.id || !rules.some(r => el.tags?.[r.key] === r.value)) continue;
+    const pos = el.type === 'node' ? el : el.center;
+    const proof = verifyPosition(area, pos?.lat, pos?.lon, el.tags ?? {});
+    if (proof) add(buildOsmCandidateFromElement(el, category, area.query), proof);
+  }
+  const score = (c: RawCandidate) => (c.websiteUrl ? 2 : 0) + (c.contacts?.phone || c.contacts?.email ? 1 : 0);
+  return Array.from(matches.values()).sort((a,b) => score(b) - score(a));
+}
+
+export async function findLocalBusinesses(area: Area, category: string, limit: number, signal?: AbortSignal) {
+  const [s,n,w,e] = area.bbox;
+  const clean = category.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const rules = resolveOsmRules(clean);
+  if (!rules.length) throw new Error('Invalid business category.');
+  const pois = await nominatim<NominatimPoiResult>({
+    q: CATEGORY_SEARCH_LABEL[clean] ?? clean.replace(/_/g, ' '), extratags: '1',
+    bounded: '1', viewbox: [w,n,e,s].join(','), limit: '40'
+  }, signal).catch(() => null);
+  const primary = verifiedCandidates(area, clean, pois ?? [], []);
+  if (primary.length >= limit || signal?.aborted) return primary.slice(0, limit);
+  const elements = await queryOverpassBestEffort(area.bbox, rules, limit, signal).catch(() => null);
+  if (pois === null && elements === null) throw new Error('Business lookup unavailable. Please retry shortly.');
+  return verifiedCandidates(area, clean, pois ?? [], elements ?? []).slice(0, limit);
+}
+
 export const localBusinessSource: LeadSourcePlugin = {
   id: 'local-business',
   name: 'Local Business Finder (OpenStreetMap)',
@@ -445,64 +395,23 @@ export const localBusinessSource: LeadSourcePlugin = {
     for (const location of cfg.locations) {
       if (context.signal?.aborted) break;
       context.logger(`[local-business] Geocoding "${location}"...`);
-      const geo = await geocodeLocation(location, context.signal);
-      if (!geo) {
-        context.logger(`[local-business] Could not locate "${location}", skipping.`);
-        continue;
-      }
-
-      for (const category of cfg.categories) {
-        if (context.signal?.aborted) break;
-        context.logger(`[local-business] Searching "${category}" businesses in ${location}...`);
-        let taken = 0;
-
-        // 1. Primary: fast bounded Nominatim POI search (reliable worldwide, ~0.5–1.5s)
-        try {
-          await sleep(1050);
-          const pois = await queryNominatimPois(location, geo.bbox, category, cfg.limitPerQuery, context.signal);
-          // Prioritize entries that have a website or phone/email first
-          pois.sort((a, b) => {
-            const scorePoi = (p: NominatimPoiResult) => {
-              const ex = p.extratags ?? {};
-              return (ex.website || ex['contact:website'] ? 2 : 0) + (ex.phone || ex['contact:phone'] || ex.email ? 1 : 0);
-            };
-            return scorePoi(b) - scorePoi(a);
-          });
-
-          for (const poi of pois) {
-            const dedupeKey = poi.osm_id
-              ? `${poi.osm_type ?? 'node'}/${poi.osm_id}`
-              : `${(poi.name ?? '').toLowerCase()}|${location.toLowerCase()}`;
-            if (seenKeys.has(dedupeKey)) continue;
-            const candidate = buildCandidateFromNominatimPoi(poi, category, location);
-            if (!candidate) continue;
-            seenKeys.add(dedupeKey);
-            candidates.push(candidate);
-            taken++;
-            if (taken >= cfg.limitPerQuery) break;
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          context.logger(`[local-business] Nominatim search issue for ${category} in ${location}: ${msg}`);
-        }
-
-        // 2. Bonus: best-effort Overpass enrichment when Nominatim returned fewer than half the limit
-        if (taken < Math.ceil(cfg.limitPerQuery / 2) && !context.signal?.aborted) {
-          const rules = resolveOsmRules(category);
-          const elements = await queryOverpassBestEffort(geo.bbox, rules, cfg.limitPerQuery, context.signal);
-          for (const el of elements) {
-            const key = `${el.type}/${el.id}`;
+      try {
+        const area = await geocodeLocation(location, context.signal);
+        context.logger('[local-business] Matched ' + area.label);
+        for (const category of cfg.categories) {
+          if (context.signal?.aborted) break;
+          const found = await findLocalBusinesses(area, category, cfg.limitPerQuery, context.signal);
+          for (const business of found) {
+            const key = String(business.rawMeta?.osmId);
             if (seenKeys.has(key)) continue;
-            const candidate = buildOsmCandidateFromElement(el, category, location);
-            if (!candidate) continue;
             seenKeys.add(key);
-            candidates.push(candidate);
-            taken++;
-            if (taken >= cfg.limitPerQuery) break;
+            candidates.push(business);
           }
+          context.logger('[local-business] ' + found.length + ' verified for ' + category + ' in ' + location);
         }
-
-        context.logger(`[local-business] Found ${taken} ${category} business(es) in ${location}.`);
+      } catch (error) {
+        if (cfg.locations.length === 1 && !candidates.length) throw error;
+        context.logger('[local-business] ' + location + ' - ' + (error instanceof Error ? error.message : 'Lookup failed'));
       }
     }
 
@@ -519,6 +428,7 @@ export const localBusinessSource: LeadSourcePlugin = {
           });
           candidate.audit = audit;
           candidate.contacts = {
+            ...candidate.contacts,
             email: candidate.contacts?.email ?? audit.contacts.email,
             phone: candidate.contacts?.phone ?? audit.contacts.phone,
             website: audit.finalUrl || candidate.websiteUrl,

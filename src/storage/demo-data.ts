@@ -220,6 +220,7 @@ export function queryDemoLeads(filters: LeadQueryFilters = {}): CustomerLead[] {
   const results = DEMO_LEADS.filter((lead) => {
     if (filters.statuses?.length && !filters.statuses.includes(lead.status)) return false;
     if (filters.status && filters.status !== 'all' && lead.status !== filters.status) return false;
+    if (filters.areaRun && lead.contacts.area?.runId !== filters.areaRun) return false;
     if (filters.tier && filters.tier !== 'all' && lead.tier !== filters.tier) return false;
     if (filters.customerType && filters.customerType !== 'all' && lead.customerType !== filters.customerType) {
       return false;

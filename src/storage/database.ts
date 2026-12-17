@@ -352,6 +352,10 @@ export class PeepersDatabase implements LeadStore {
       clauses.push('status IN (' + filters.statuses.map(() => '?').join(', ') + ')');
       params.push(...filters.statuses);
     }
+    if (filters.areaRun) {
+      clauses.push("json_extract(contacts_json, '$.area.runId') = ?");
+      params.push(filters.areaRun);
+    }
     if (filters.tier && filters.tier !== 'all') {
       clauses.push('tier = ?');
       params.push(filters.tier);

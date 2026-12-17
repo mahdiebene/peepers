@@ -45,6 +45,15 @@ export interface AuditIssue {
 }
 
 export interface ContactInfo {
+  area?: {
+    query: string;
+    label: string;
+    method: 'boundary' | 'address';
+    lat: number;
+    lon: number;
+    osmUrl: string;
+    runId?: string;
+  };
   email?: string;
   phone?: string;
   website?: string;
