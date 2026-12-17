@@ -73,6 +73,18 @@ describe('SQLite Storage & Exporters', () => {
     }
   });
 
+  it('keeps a manual pitch across rescans and delayed AI responses', async () => {
+    const db = await PeepersDatabase.open(':memory:');
+    const lead = makeLead();
+    db.upsertLead(lead);
+    db.updateLeadCrm(lead.id, { pitchDraft: 'Personal message' });
+    const suggested = { ...lead, aiEnhanced: true, pitchDraft: 'Suggestion' };
+    expect(db.upsertLead(suggested, lead.pitchDraft).lead.pitchDraft).toBe('Personal message');
+    expect(db.upsertLead(lead).lead.pitchDraft).toBe('Personal message');
+    expect(db.upsertLead(suggested, 'Personal message').lead.pitchDraft).toBe('Suggestion');
+    db.close();
+  });
+
   it('exports valid CSV, JSON, and Markdown digests', () => {
     const leads = [makeLead()];
     const csv = exportLeadsAsCsv(leads);
@@ -111,14 +123,18 @@ describe('SQLite Storage & Exporters', () => {
       leads: []
     });
 
+    db.upsertLead(makeLead({
+      id: 'later_audit', fingerprint: 'later', discoveredAt: '2026-12-16T10:00:01.000Z'
+    }));
     expect(db.clearLeads('last_scan')).toBe(1);
+    expect(db.getLead('later_audit')).not.toBeNull();
     expect(db.getLead('new_1')).toBeNull();
     expect(db.getLead('old_1')).not.toBeNull();
 
     expect(db.clearLeads('dismissed')).toBe(1);
     expect(db.getLead('old_skip')).toBeNull();
 
-    expect(db.clearLeads('all')).toBe(1);
+    expect(db.clearLeads('all')).toBe(2);
     expect(db.listLeads()).toHaveLength(0);
     db.close();
   });

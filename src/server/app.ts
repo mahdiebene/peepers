@@ -13,7 +13,7 @@ import { createDefaultSourceRegistry, type SourceRegistry } from '../sources/reg
 import { PeepersDatabase } from '../storage/database.js';
 import { DEMO_LEADS, DEMO_SCAN_RUNS, getDemoStats, queryDemoLeads } from '../storage/demo-data.js';
 import { SupabaseLeadStore } from '../storage/supabase-store.js';
-import type { LeadStore } from '../storage/types.js';
+import type { LeadQueryFilters, LeadStore } from '../storage/types.js';
 import {
   clearAuthCookies,
   createPublicSupabaseClient,
@@ -29,8 +29,7 @@ import {
   applySecurityHeaders,
   ExaQuotaTracker,
   getClientIp,
-  SlidingWindowLimiter,
-  type ExaQuotaStatus
+  SlidingWindowLimiter
 } from './security.js';
 import { renderDashboardHtml } from './ui.js';
 
@@ -139,7 +138,8 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
 
   const resolveWorkspace = async (
     req: http.IncomingMessage,
-    res: http.ServerResponse
+    res: http.ServerResponse,
+    needsConfig: boolean
   ): Promise<ResolvedWorkspace> => {
     if (!hostedMode || !supabaseEnv) {
       return {
@@ -170,7 +170,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
     }
 
     const supabaseStore = new SupabaseLeadStore(auth.client, auth.user.id);
-    const saved = await supabaseStore.loadUserConfig();
+    const saved = needsConfig ? await supabaseStore.loadUserConfig() : null;
     if (saved) {
       return {
         hostedMode: true,
@@ -401,14 +401,9 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
       }
 
       // ==================== WORKSPACE API ROUTES ====================
-      const ws = await resolveWorkspace(req, res);
+      const needsConfig = !pathname.startsWith('/api/leads');
+      const ws = await resolveWorkspace(req, res, needsConfig);
       const exaServerConfigured = Boolean(resolveExaApiKey(ws.config));
-
-      let exaQuotaInfo: ExaQuotaStatus | null = null;
-      if (exaServerConfigured && !ws.demoMode) {
-        const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
-        exaQuotaInfo = exaQuota.inspect(ws.scanKey, persistedUsed);
-      }
 
       if (method === 'GET' && pathname === '/api/overview') {
         if (ws.demoMode) {
@@ -435,8 +430,12 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           return;
         }
 
-        const stats = await ws.store!.getStats();
-        const recentRuns = await ws.store!.listScanRuns(10);
+        const [stats, recentRuns, used] = await Promise.all([
+          ws.store!.getStats(),
+          ws.store!.listScanRuns(10),
+          exaServerConfigured && ws.supabaseStore ? ws.supabaseStore.getExaUsageToday() : 0
+        ]);
+        const exaQuotaInfo = exaServerConfigured ? exaQuota.inspect(ws.scanKey, used) : null;
         sendJson(res, 200, {
           hostedMode: ws.hostedMode,
           demoMode: false,
@@ -468,9 +467,15 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           });
           return;
         }
-        const rawScope = (url.searchParams.get('scope') ?? 'all').toLowerCase();
-        const scope: 'all' | 'last_scan' | 'dismissed' =
-          rawScope === 'last_scan' || rawScope === 'dismissed' ? rawScope : 'all';
+        const scope = url.searchParams.get('scope')?.toLowerCase();
+        if (scope !== 'all' && scope !== 'last_scan' && scope !== 'dismissed') {
+          sendJson(res, 400, { error: 'Specify all, last_scan, or dismissed to clear prospects.' });
+          return;
+        }
+        if (activeScans.has(ws.scanKey)) {
+          sendJson(res, 409, { error: 'Stop the current scan before clearing prospects.' });
+          return;
+        }
         const removed = await ws.store!.clearLeads(scope);
         sendJson(res, 200, { removed, scope });
         return;
@@ -484,21 +489,24 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const search = url.searchParams.get('search') ?? undefined;
         const minScoreParam = url.searchParams.get('minScore');
         const minScore = minScoreParam ? Number(minScoreParam) : undefined;
-        const limit = Number(url.searchParams.get('limit') ?? 200);
-        const filters = {
-          status,
-          tier,
-          customerType,
-          sourceId,
-          search,
-          minScore,
-          limit: Number.isNaN(limit) ? 200 : Math.min(limit, 500)
+        const limit = Math.min(Number(url.searchParams.get('limit') ?? 200), 500);
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const statuses = url.searchParams.get('statuses')?.split(',') as LeadStatus[] | undefined;
+        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 ||
+            statuses?.some((value) => !VALID_STATUSES.has(value)) ||
+            (status !== 'all' && !VALID_STATUSES.has(status))) {
+          sendJson(res, 400, { error: 'Invalid page or prospect stage.' });
+          return;
+        }
+        const filters: LeadQueryFilters = {
+          status, statuses, tier, customerType, sourceId, search, minScore, offset,
+          sort: url.searchParams.get('sort') === 'newest' ? 'newest' : 'score',
+          limit: limit + 1
         };
 
-        const leads = ws.demoMode
-          ? queryDemoLeads(filters)
-          : await ws.store!.listLeads(filters);
-        sendJson(res, 200, { leads, total: leads.length });
+        const results = ws.demoMode ? queryDemoLeads(filters) : await ws.store!.listLeads(filters);
+        const leads = results.slice(0, limit);
+        sendJson(res, 200, { leads, total: leads.length, hasMore: results.length > limit });
         return;
       }
 
@@ -529,7 +537,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             notes?: string;
             pitchDraft?: string;
           };
-          if (body.status && !VALID_STATUSES.has(body.status)) {
+          if (body.status !== undefined && !VALID_STATUSES.has(body.status)) {
             sendJson(res, 400, { error: `Invalid lead status "${body.status}"` });
             return;
           }
@@ -569,10 +577,6 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             error: 'Set up your profile first so Peepers knows what customers to scan for.',
             needsSetup: true
           });
-          return;
-        }
-        if (activeScans.has(ws.scanKey)) {
-          sendJson(res, 409, { error: 'A customer scan is already running.' });
           return;
         }
         if (!enforceRateLimit(scanLimiter, `scan:${ws.scanKey}`, res)) return;
@@ -640,9 +644,10 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
 
         // Enforce Exa daily quota in hosted mode (or whenever EXA_DAILY_USER_LIMIT applies)
         let consumeExaThisRun = false;
+        let persistedUsed = 0;
         const wantsExa = activeSources.some((s) => s.id === 'exa-buyers') && exaServerConfigured;
         if (wantsExa && (ws.hostedMode || Boolean(process.env.EXA_DAILY_USER_LIMIT))) {
-          const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+          persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
           const check = exaQuota.inspect(ws.scanKey, persistedUsed);
           if (!check.allowed) {
             if (activeSources.length === 1) {
@@ -665,6 +670,11 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           return;
         }
 
+        if (activeScans.has(ws.scanKey)) {
+          sendJson(res, 409, { error: 'A customer scan is already running.' });
+          return;
+        }
+        if (res.destroyed) return;
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -679,18 +689,22 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         };
 
         const abortController = new AbortController();
-        req.on('close', () => abortController.abort());
+        res.on('close', () => abortController.abort());
+        res.flushHeaders();
+        const heartbeat = setInterval(() => {
+          if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n');
+        }, 15000);
 
         activeScans.add(ws.scanKey);
         try {
           if (consumeExaThisRun) {
-            const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
             exaQuota.consume(ws.scanKey, persistedUsed);
             if (ws.supabaseStore) {
               await ws.supabaseStore.incrementExaUsageToday().catch(() => undefined);
             }
           }
 
+          if (abortController.signal.aborted) return;
           if (clearFirst) {
             await ws.store!.clearLeads('all');
           }
@@ -711,6 +725,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             message: err instanceof Error ? err.message : 'Scan failed'
           });
         } finally {
+          clearInterval(heartbeat);
           activeScans.delete(ws.scanKey);
           if (!res.writableEnded) {
             res.end();
@@ -742,10 +757,6 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           });
           return;
         }
-        if (activeScans.has(ws.scanKey)) {
-          sendJson(res, 409, { error: 'A customer scan is already running.' });
-          return;
-        }
         if (!enforceRateLimit(scanLimiter, `scan:${ws.scanKey}`, res)) return;
 
         const body = (await readJsonBody(req)) as { sources?: string[]; notify?: boolean };
@@ -754,13 +765,18 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           ? registry.list().filter((s) => onlySources!.includes(s.id))
           : enabledSources;
 
+        if (selected.length === 0) {
+          sendJson(res, 400, { error: 'Select a valid customer source.' });
+          return;
+        }
         let consumeExa = false;
+        let persistedUsed = 0;
         if (
           selected.some((s) => s.id === 'exa-buyers') &&
           exaServerConfigured &&
           (ws.hostedMode || Boolean(process.env.EXA_DAILY_USER_LIMIT))
         ) {
-          const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+          persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
           const check = exaQuota.inspect(ws.scanKey, persistedUsed);
           if (!check.allowed) {
             if (selected.length === 1) {
@@ -773,10 +789,13 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           }
         }
 
+        if (activeScans.has(ws.scanKey)) {
+          sendJson(res, 409, { error: 'A customer scan is already running.' });
+          return;
+        }
         activeScans.add(ws.scanKey);
         try {
           if (consumeExa) {
-            const persistedUsed = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
             exaQuota.consume(ws.scanKey, persistedUsed);
             if (ws.supabaseStore) {
               await ws.supabaseStore.incrementExaUsageToday().catch(() => undefined);
@@ -855,8 +874,8 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const format = (url.searchParams.get('format') ?? 'csv').toLowerCase();
         const status = (url.searchParams.get('status') ?? 'all') as LeadStatus | 'all';
         const leads = ws.demoMode
-          ? queryDemoLeads({ status, limit: 2000 })
-          : await ws.store!.listLeads({ status, limit: 2000 });
+          ? queryDemoLeads({ status, limit: Number.MAX_SAFE_INTEGER })
+          : await ws.store!.listLeads({ status, limit: Number.MAX_SAFE_INTEGER });
 
         if (format === 'json') {
           res.writeHead(200, {

@@ -65,6 +65,23 @@ describe('Customer-Only Qualification Engine', () => {
     expect(result.pitchDraft).toContain('$2,500');
   });
 
+  it('requires a buyer request even for fresh, urgent posts with matching skills', () => {
+    const post: RawCandidate = {
+      sourceId: 'hn-buyers',
+      sourceName: 'Hacker News',
+      customerType: 'founder-buyer',
+      title: 'Our startup is launching a React and Next.js MVP this week',
+      description: 'How we built our website with TypeScript and a $100 hosting plan.',
+      url: 'https://example.com/launch',
+      publishedAt: new Date().toISOString()
+    };
+    const result = qualifyCandidate(post, { ...webDevProfile, minScore: 0 });
+    expect(result.accepted).toBe(false);
+    expect(result.rejectionReason).toMatch(/buying/i);
+    expect(qualifyCandidate({ ...post, title: 'Looking for a freelance React developer for our MVP' },
+      webDevProfile).accepted).toBe(true);
+  });
+
   it('extracts various currency budget formats cleanly', () => {
     expect(extractBudget('Budget is $1,500 - $3,000 for MVP')).toBe('$1,500 - $3,000');
     expect(extractBudget('We have a $5k budget to launch')).toBe('$5k');

@@ -7,12 +7,12 @@ export function renderLandingHtml(): string {
   <title>Peepers — Find paying customers for your dev skills</title>
   <meta
     name="description"
-    content="Free, open-source customer discovery and live website opportunity auditor for independent developers. Purely potential customers, zero job boards."
+    content="Find potential clients, check their websites, and draft personal outreach with an open-source toolkit for freelance developers."
   />
   <meta property="og:title" content="Peepers — Find paying customers for your dev skills" />
   <meta
     property="og:description"
-    content="Free, open-source customer discovery and live website opportunity auditor for independent developers. Purely potential customers, zero job boards."
+    content="Find potential clients, check their websites, and draft personal outreach with an open-source toolkit for freelance developers."
   />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://peepers.tech" />
@@ -32,7 +32,7 @@ export function renderLandingHtml(): string {
       --ink-dark: #16181f;
       --ink-dark-muted: #4a5060;
       --accent: #ff4f17;
-      --accent-hover: #e54310;
+      --accent-hover: #ff754a;
       --hairline-dark: rgba(242, 244, 248, 0.10);
       --hairline-light: rgba(22, 24, 31, 0.09);
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -111,7 +111,7 @@ export function renderLandingHtml(): string {
     }
     .pill-accent {
       background: var(--accent);
-      color: #f8f9fb;
+      color: #15171d;
     }
     .pill-accent:hover { background: var(--accent-hover); }
     .pill-light {
@@ -140,12 +140,47 @@ export function renderLandingHtml(): string {
     .hero {
       position: relative;
       overflow: hidden;
-      padding: 88px 0 76px;
+      padding: clamp(52px, 7vw, 98px) 0;
       background:
         radial-gradient(circle at 80% 18%, rgba(255, 79, 23, 0.16), transparent 44%),
         linear-gradient(135deg, rgba(22, 24, 31, 0.90), rgba(22, 24, 31, 0.78)),
         url('/assets/bg-dark.jpg') center/cover no-repeat;
       border-bottom: 1px solid var(--hairline-dark);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+      align-items: center;
+      gap: clamp(36px, 5vw, 72px);
+    }
+    .hero-copy h1 { text-wrap: balance; }
+    .hero-copy .hero-ctas { margin: 0; }
+    .try-card h2 { font-size: 25px; letter-spacing: -.04em; line-height: 1.2; }
+    .try-card .try-label { margin: 8px 0 20px; font-weight: 400; font-size: 15px; }
+    .try-card .try-input { min-width: 0; flex-basis: 155px; }
+    .try-result { overflow-wrap: anywhere; }
+    .try-pitch { white-space: pre-line; }
+    .sample-head, .sample-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .sample-head { color: var(--ink-light-muted); font-size: 13px; margin-bottom: 18px; }
+    .sample-head a { text-decoration: underline; text-underline-offset: 3px; color: var(--ink-light); }
+    .sample-row { justify-content: flex-start; }
+    .sample-row p { font-size: 13px; color: var(--ink-light-muted); }
+    .sample-row strong { font-size: 17px; letter-spacing: -.025em; }
+    .sample-row + .try-chips { margin-top: 16px; margin-bottom: 0; }
+
+    .pill-btn:disabled { opacity: .7; cursor: wait; }
+    :focus-visible { outline: 2px solid #ff855e; outline-offset: 4px; }
+    @media (max-width: 900px) {
+      .hero-grid { grid-template-columns: minmax(0, 1fr); max-width: 730px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { transition: none !important; }
     }
     .kicker {
       display: inline-flex;
@@ -167,10 +202,10 @@ export function renderLandingHtml(): string {
       background: var(--accent);
     }
     .hero h1 {
-      font-size: clamp(40px, 6vw, 68px);
+      font-size: clamp(42px, 5.6vw, 68px);
       font-weight: 700;
       letter-spacing: -0.045em;
-      line-height: 1.03;
+      line-height: 1.05;
       max-width: 820px;
       margin-bottom: 20px;
     }
@@ -268,7 +303,7 @@ export function renderLandingHtml(): string {
       font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
-      color: var(--accent);
+      color: #b52d00;
       margin-top: 2px;
     }
     .try-chips {
@@ -360,7 +395,7 @@ export function renderLandingHtml(): string {
       height: 34px;
       border-radius: 10px;
       background: var(--accent);
-      color: #f8f9fb;
+      color: #15171d;
       font-size: 15px;
       font-weight: 700;
       margin-bottom: 14px;
@@ -397,16 +432,19 @@ export function renderLandingHtml(): string {
     @media (max-width: 640px) {
       .container { padding: 0 18px; }
       .nav-hide-sm { display: none; }
-      .nav-inner { height: 60px; gap: 10px; }
+      .nav-inner { height: 60px; gap: 6px; }
+      .brand { font-size: 18px; gap: 4px; }
+      .brand svg { width: 24px; }
       .nav-links { gap: 6px; }
       .nav-links .pill-btn { padding: 8px 14px; font-size: 13.5px; }
+      .nav-links .pill-ghost-dark { padding-inline: 8px; background: transparent; }
       .hero { padding: 48px 0 52px; }
       .kicker { font-size: 12.5px; padding: 6px 13px; margin-bottom: 18px; }
       .hero-ctas { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 32px; }
       .hero-ctas .pill-btn { width: 100%; }
       .try-card { padding: 18px; border-radius: 20px; }
       .try-label { flex-direction: column; align-items: flex-start; gap: 4px; }
-      .try-input { min-width: 0; width: 100%; }
+      .try-card .try-input { width: 100%; flex-basis: 100%; font-size: 16px; }
       .try-form .pill-btn { width: 100%; }
       .section-light, .section-dark { padding: 52px 0; }
       .card-light, .card-dark { padding: 22px 20px; border-radius: 18px; }
@@ -432,59 +470,73 @@ export function renderLandingHtml(): string {
     </div>
   </header>
 
+  <main>
   <section class="hero">
-    <div class="container">
-      <div class="kicker"><span class="kicker-dot"></span> Free &amp; MIT Open Source · Purely potential customers</div>
-      <h1>Find <span class="accent">paying customers</span> for your dev skills.</h1>
-      <p class="hero-sub">
-        Peepers discovers real buyers across 7 live sources, rejects W2 job boards and <code>[For Hire]</code> spam, audits prospect websites in real time, and drafts concrete outreach pitches you can send in one click.
-      </p>
-      <div class="hero-ctas">
-        <a href="/app?auth=signup" class="pill-btn pill-btn-lg pill-accent">Create free account</a>
-        <a href="/app?demo=1" class="pill-btn pill-btn-lg pill-light">Explore live demo</a>
-        <a href="https://github.com/mahdiebene/peepers" target="_blank" rel="noopener" class="pill-btn pill-btn-lg pill-ghost-dark">Self-host on GitHub</a>
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <div class="kicker"><span class="kicker-dot"></span> Free and open source</div>
+        <h1>Find clients who <span class="accent">need your skills.</span></h1>
+        <p class="hero-sub">Discover businesses with website problems you can fix. Peepers ranks each prospect against your skills and drafts a pitch you can edit.</p>
+        <div class="hero-ctas">
+          <a href="/app?auth=signup" class="pill-btn pill-btn-lg pill-accent">Create free account</a>
+          <a href="/app?demo=1" class="pill-btn pill-btn-lg pill-ghost-dark">Explore live demo</a>
+        </div>
       </div>
 
       <div class="try-card">
-        <div class="try-label">
-          <span>Try the live website auditor right now — zero signup required</span>
-          <span style="color:#ff6a3d;">Live HTTP · SSL · Mobile · Tech Stack</span>
-        </div>
+        <h2>Check a website</h2>
+        <p class="try-label">See what you could improve. No account needed.</p>
         <form id="landingAuditForm" class="try-form">
           <input
             id="landingUrlInput"
             class="try-input"
             type="text"
-            placeholder="Enter any public website URL (e.g. info.cern.ch)"
+            inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="example.com"
             aria-label="Website URL to inspect"
             required
           />
-          <button id="landingAuditBtn" type="submit" class="pill-btn pill-light">Inspect live</button>
+          <button id="landingAuditBtn" type="submit" class="pill-btn pill-light">Inspect</button>
         </form>
-        <div id="landingAuditResult" class="try-result"></div>
+        <div id="sampleResult" class="try-result visible">
+          <div class="sample-head">
+            <span>Sample opportunity</span>
+            <a href="/app?demo=1">View in demo</a>
+          </div>
+          <div class="sample-row">
+            <div class="try-score" aria-label="Opportunity score 92 out of 100">
+              <span class="try-score-num">92</span><span class="try-score-tier">Hot</span>
+            </div>
+            <div><strong>Northside Dental Studio</strong><p>Austin, TX</p></div>
+          </div>
+          <div class="try-chips">
+            <span class="try-chip try-chip-hot">Missing mobile viewport</span>
+            <span class="try-chip">No online booking detected</span>
+          </div>
+        </div>
+        <div id="landingAuditResult" class="try-result" role="status" aria-live="polite"></div>
       </div>
     </div>
   </section>
 
   <section class="section-light">
     <div class="container">
-      <h2 class="sec-title">Strictly customers. Audited live. Ready to pitch.</h2>
-      <p class="sec-sub">Built for freelance engineers, indie consultants, and small dev studios tired of noisy job boards and $150/mo lead databases.</p>
+      <h2 class="sec-title">From first search to first message</h2>
+      <p class="sec-sub">Choose what you build, review the evidence, and decide who to contact.</p>
       <div class="grid-3">
         <div class="card card-light">
           <div class="step-badge">1</div>
-          <h3>Pick your craft &amp; sources</h3>
-          <p>Choose from 7 presets (Web Dev, E-Commerce, Mobile, AI Automation, SEO, Security/DevOps, SaaS MVP) and scan Exa AI, OpenStreetMap SMBs, Hacker News, Reddit, GitHub bounties, RSS, or target domains.</p>
+          <h3>Choose your market</h3>
+          <p>Start with a skill profile. Search local businesses by city, look for project requests on Reddit or Hacker News, or bring your own list of sites.</p>
         </div>
         <div class="card card-light">
           <div class="step-badge">2</div>
-          <h3>Customer-Only Gate &amp; Audit</h3>
-          <p>Automatically filters out W2 employment posts, recruiters, and developer self-promo. Audits live websites for missing HTTPS, mobile viewport, slow TTFB, legacy builders, and missing booking or checkout flows.</p>
+          <h3>Review each match</h3>
+          <p>Peepers filters out job listings and self-promotion. Review the budget, relevant skills, or website issues behind each score.</p>
         </div>
         <div class="card card-light">
           <div class="step-badge">3</div>
-          <h3>Score, triage &amp; pitch</h3>
-          <p>Ranks every buyer 0–100 against your stack, saves to your private workspace, extracts public contacts and budgets, and drafts a value-first message referencing the exact problem found.</p>
+          <h3>Make it personal</h3>
+          <p>Edit a draft based on what you found. Keep notes, track replies and mark projects as won in the same workspace.</p>
         </div>
       </div>
     </div>
@@ -492,23 +544,24 @@ export function renderLandingHtml(): string {
 
   <section class="section-dark">
     <div class="container">
-      <h2 class="sec-title">Use hosted on peepers.tech or self-host for $0.</h2>
-      <p class="sec-sub">Your workspace, your data. Sign in for persistent cloud storage with free daily Exa AI scans, or run the MIT open-source CLI locally anytime.</p>
+      <h2 class="sec-title">Choose where your leads live</h2>
+      <p class="sec-sub">Use the hosted dashboard or run Peepers on your own computer.</p>
       <div class="grid-2">
         <div class="card card-dark">
-          <h3>Hosted Cloud (Free)</h3>
-          <p style="margin-bottom:18px;">Private per-user workspace backed by Postgres + Row Level Security, rate-limited free Exa AI scans daily, unlimited free public sources, and instant CSV/JSON/Markdown exports.</p>
+          <h3>Use Peepers online</h3>
+          <p style="margin-bottom:18px;">Save leads in a private workspace, use your daily Exa search allowance, and export your records as CSV, JSON or Markdown.</p>
           <a href="/app?auth=signup" class="pill-btn pill-accent">Create free account</a>
         </div>
         <div class="card card-dark">
-          <h3>Self-Hosted CLI &amp; Render</h3>
-          <p style="margin-bottom:18px;">Zero native C++ builds via WASM SQLite, local Mini-CRM dashboard, scheduled Discord/Slack/Telegram webhooks, optional local Ollama/Gemini/Groq AI, and 1-click Render Blueprint.</p>
+          <h3>Run it yourself</h3>
+          <p style="margin-bottom:18px;">Use the CLI and local dashboard with SQLite. Schedule scans, get alerts in Discord, Slack or Telegram, and refine pitches with Ollama.</p>
           <a href="https://render.com/deploy?repo=https://github.com/mahdiebene/peepers" target="_blank" rel="noopener" class="pill-btn pill-ghost-dark">Deploy to Render</a>
         </div>
       </div>
     </div>
   </section>
 
+  </main>
   <footer class="footer">
     <div class="container footer-inner">
       <span>Peepers · Built by Md. Mahdi Ebene Mahmud (@mahdiebene)</span>
@@ -536,8 +589,9 @@ export function renderLandingHtml(): string {
 
       btn.disabled = true;
       btn.textContent = 'Inspecting...';
+      document.getElementById('sampleResult').classList.remove('visible');
       box.className = 'try-result visible';
-      box.innerHTML = '<div style="font-size:14.5px;color:#b6bdcc;">Auditing live HTTP headers, SSL, mobile viewport, speed, and contacts...</div>';
+      box.innerHTML = '<div style="font-size:14.5px;color:#b6bdcc;">Checking the website and looking for opportunities...</div>';
 
       try {
         const res = await fetch('/api/audit', {
@@ -550,10 +604,13 @@ export function renderLandingHtml(): string {
 
         const q = data.qualification || {};
         const audit = data.audit || {};
+        if (!audit.reachable) {
+          throw new Error('Could not reach this website. Check the address and try again.');
+        }
         const issues = (audit.issues || []).slice(0, 4);
         const chips = issues.length
           ? issues.map((i) => '<span class="try-chip ' + (i.severity === 'high' ? 'try-chip-hot' : '') + '">' + esc(i.label) + '</span>').join('')
-          : '<span class="try-chip">Clean technical baseline</span>';
+          : '<span class="try-chip">No major issues detected</span>';
 
         box.innerHTML =
           '<div class="try-result-top">' +
@@ -564,21 +621,21 @@ export function renderLandingHtml(): string {
             '<div>' +
               '<div style="font-size:17px;font-weight:700;">' + esc(audit.finalUrl || url) + '</div>' +
               '<div style="font-size:13.5px;color:#b6bdcc;">' +
-                (audit.reachable ? ('HTTP ' + audit.httpStatus + ' · ' + audit.responseTimeMs + 'ms · ' + (audit.isHttps ? 'HTTPS' : 'No HTTPS')) : esc(audit.error || 'Unreachable')) +
+                'HTTP ' + esc(audit.httpStatus) + ' &middot; ' + esc(audit.responseTimeMs) + ' ms &middot; ' + (audit.isHttps ? 'HTTPS' : 'No HTTPS') +
               '</div>' +
             '</div>' +
           '</div>' +
           '<div class="try-chips">' + chips + '</div>' +
           (q.pitchDraft ? '<div class="try-pitch">' + esc(q.pitchDraft) + '</div>' : '') +
           '<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
-            '<span style="font-size:13px;color:#9ba3b8;">Want to save prospects &amp; scan 7 sources automatically?</span>' +
+            '<span style="font-size:13px;color:#9ba3b8;">Save prospects and track your outreach.</span>' +
             '<a href="/app?auth=signup" class="pill-btn pill-accent" style="padding:8px 16px;font-size:13.5px;">Create free account</a>' +
           '</div>';
       } catch (err) {
         box.innerHTML = '<div style="font-size:14.5px;color:#ff8c66;">' + esc(err.message || 'Audit failed') + '</div>';
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Inspect live';
+        btn.textContent = 'Inspect';
       }
     });
   </script>

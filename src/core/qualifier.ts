@@ -39,7 +39,12 @@ const W2_JOB_PATTERNS: RegExp[] = [
   /\bequal\s+opportunity\s+employer\b/i
 ];
 
-const BUYER_INTENT_SIGNALS: Array<{ pattern: RegExp; label: string; weight: number }> = [
+const BUYER_INTENT_SIGNALS: Array<{
+  pattern: RegExp;
+  label: string;
+  weight: number;
+  contextOnly?: boolean;
+}> = [
   { pattern: /\[hiring\]/i, label: 'Explicit [Hiring] buyer tag', weight: 22 },
   {
     pattern: /\b(?:looking\s+for|need|seeking|want\s+to\s+hire)\s+(?:a\s+|an\s+|someone\s+to\s+)?(?:[\w./+-]+\s+){0,3}(?:developer|dev|freelancer|agency|contractor|consultant|designer|expert|specialist|builder|team)\b/i,
@@ -74,16 +79,19 @@ const BUYER_INTENT_SIGNALS: Array<{ pattern: RegExp; label: string; weight: numb
   {
     pattern: /\b(?:my\s+(?:business|company|startup|website|store|shopify|app|saas|client)|our\s+(?:website|store|app|business|startup|team))\b/i,
     label: 'Business/founder ownership context',
+    contextOnly: true,
     weight: 12
   },
   {
     pattern: /\b(?:freelance|contractor|contract\s+work|short[\s-]term\s+project|one[\s-]off\s+project|fixed[\s-]price|mvp)\b/i,
     label: 'Freelance / project-based scope',
+    contextOnly: true,
     weight: 14
   },
   {
     pattern: /\b(?:asap|urgent|this\s+week|launch(?:ing)?\s+soon|stuck\s+on|broken|not\s+working|need\s+help\s+fixing)\b/i,
     label: 'Urgency or active technical bottleneck',
+    contextOnly: true,
     weight: 10
   }
 ];
@@ -196,11 +204,10 @@ function buildDeterministicPitch(
       return [
         `Hi ${businessName} team,`,
         '',
-        `I came across ${businessName}${candidate.location ? ` in ${candidate.location}` : ''} and noticed you don't currently have a website listed online — which usually means local customers searching on Google end up calling competitors instead.`,
+        `I came across ${businessName}${candidate.location ? ` in ${candidate.location}` : ''} and couldn't find a website on the listing. Is there a site you prefer customers to use?`,
         '',
-        `${profile.offerSummary} I'd love to put together a quick, no-obligation mockup showing how a clean mobile-friendly site could bring in more inquiries for ${businessName}.`,
+        `${profile.offerSummary} If you're considering a website, I'd be happy to suggest a starting point.`,
         '',
-        `Would you be open to a quick 5-minute look this week?`,
         `Best,\n${sender}`
       ].join('\n');
     }
@@ -209,10 +216,10 @@ function buildDeterministicPitch(
     return [
       `Hi ${businessName} team,`,
       '',
-      `I was checking out ${candidate.websiteUrl ?? candidate.url} and spotted a few quick technical gaps that may be costing you leads:`,
-      bullets || '- Opportunities to improve speed, mobile UX, and conversion capture',
+      `I took a look at ${candidate.websiteUrl ?? candidate.url} and noticed the following.`,
+      bullets,
       '',
-      `${profile.offerSummary} I put together a short 3-point fix checklist specifically for ${businessName} — happy to send it over free of charge if helpful.`,
+      `${profile.offerSummary} Would it help if I shared how I'd address this for ${businessName}?`,
       '',
       `Best,\n${sender}`
     ].join('\n');
@@ -222,11 +229,13 @@ function buildDeterministicPitch(
   return [
     `Hi${candidate.author ? ` ${candidate.author}` : ''},`,
     '',
-    `Saw your post ("${candidate.title.slice(0, 80)}") — this lines up directly with my background in ${skillSummary}.`,
+    `I saw your post about "${candidate.title.slice(0, 80)}". My background includes ${skillSummary}.`,
     '',
-    `${profile.offerSummary}${budgetText ? ` Your mentioned budget (${budgetText}) looks reasonable depending on final scope.` : ''}`,
+    profile.offerSummary,
     '',
-    `If you're still looking for help, I'd be happy to share a quick plan, timeline, and 1–2 relevant examples. Feel free to reply with a few details on your ideal launch timeline.`,
+    budgetText
+      ? `Which parts of the project would you like to prioritize within the ${budgetText} budget?`
+      : 'What would you like to have ready for the first release, and when do you need it?',
     '',
     `Best,\n${sender}`
   ].join('\n');
@@ -351,8 +360,10 @@ export function qualifyCandidate(
     matchedSkills = mapCategoriesToSkills(hitCategories, profile);
   } else {
     // Community / Founder / Paid Bounty buyer signals
+    let hasBuyingIntent = candidate.customerType === 'paid-bounty';
     for (const signal of BUYER_INTENT_SIGNALS) {
       if (signal.pattern.test(fullText)) {
+        if (!signal.contextOnly) hasBuyingIntent = true;
         score += signal.weight;
         buyerSignals.push(signal.label);
       }
@@ -379,7 +390,7 @@ export function qualifyCandidate(
 
     // Freshness boost
     const ageHours = (Date.now() - new Date(candidate.publishedAt).getTime()) / (1000 * 60 * 60);
-    if (!Number.isNaN(ageHours)) {
+    if (ageHours >= 0) {
       if (ageHours <= 24) {
         score += 12;
         buyerSignals.push('Posted within last 24 hours');
@@ -390,7 +401,7 @@ export function qualifyCandidate(
     }
 
     // Strict customer-only gate: must have BOTH genuine buying intent AND expertise relevance
-    if (buyerSignals.length === 0) {
+    if (!hasBuyingIntent) {
       return {
         accepted: false,
         rejectionReason: 'Rejected: no clear customer buying or project-commissioning intent',

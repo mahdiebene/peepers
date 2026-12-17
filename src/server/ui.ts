@@ -582,6 +582,43 @@ export function renderDashboardHtml(): string {
       flex-shrink: 0;
     }
     .ledger-controls .field-input { width: 100%; }
+    .lead-filters {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr 1.2fr;
+      gap: 6px;
+    }
+    .lead-filters select {
+      min-width: 0;
+      padding: 8px 4px;
+      border: 1px solid var(--hairline);
+      border-radius: 9px;
+      background: var(--surface-elevated);
+      color: var(--ink-secondary);
+      font: 550 13px var(--font-sans);
+      cursor: pointer;
+      text-overflow: ellipsis;
+    }
+    [data-theme="dark"] .lead-filters { color-scheme: dark; }
+    .lead-filters select.filtered { border-color: var(--accent); color: var(--ink-primary); }
+    .page-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .page-controls[hidden] { display: none; }
+    .ledger-list[aria-busy="true"] { opacity: .6; }
+    .ledger-row.active { box-shadow: inset 3px 0 var(--accent); }
+    .ledger-controls .inbox-tab { padding: 6px 9px; font-size: 13px; }
+    .draft-hint { color: var(--ink-muted); font-size: 13px; }
+    .ledger-empty .btn { display: block; margin: 12px auto; }
+    .dossier-title, .finding-item, .audit-val { overflow-wrap: anywhere; }
+    .dossier-header > div:last-child { min-width: 0; }
+    .scan-head, .section-header-row { flex-wrap: wrap; }
 
     .inbox-tabs {
       display: flex;
@@ -630,6 +667,7 @@ export function renderDashboardHtml(): string {
     }
 
     .ledger-row {
+      flex-shrink: 0;
       display: grid;
       grid-template-columns: 44px minmax(0, 1fr);
       gap: 12px;
@@ -894,7 +932,7 @@ export function renderDashboardHtml(): string {
       gap: 12px;
       margin-bottom: 12px;
     }
-    .section-header-row .section-heading { margin: 0; }
+    .section-header-row .section-heading { margin: 0 auto 0 0; }
 
     .ai-note {
       margin: 16px 0 0;
@@ -1029,6 +1067,7 @@ export function renderDashboardHtml(): string {
       z-index: 60;
     }
     .modal-backdrop.open { display: flex; }
+    body:has(.modal-backdrop.open) { overflow: hidden; }
 
     .modal-sheet {
       background: var(--surface-elevated);
@@ -1163,6 +1202,8 @@ export function renderDashboardHtml(): string {
     }
 
     .toggle-pill {
+      max-width: 100%;
+      overflow-wrap: anywhere;
       padding: 10px 18px;
       border-radius: 9999px;
       border: none;
@@ -1638,6 +1679,10 @@ export function renderDashboardHtml(): string {
     }
 
     @media (max-width: 640px) {
+      .lead-filters select { min-height: 40px; }
+      .ledger-controls .inbox-tab { min-height: 36px; }
+      .scan-meta-right { flex-wrap: wrap; max-width: 100%; }
+      .section-header-row { gap: 6px; }
       .topbar { padding: 10px 14px; gap: 10px; }
       .brand-wordmark { font-size: 20px; }
       .topbar-actions { width: 100%; gap: 6px; }
@@ -1712,9 +1757,9 @@ export function renderDashboardHtml(): string {
         <details id="clearMenu" class="export-menu is-hidden">
           <summary class="btn btn-ghost">Clear</summary>
           <div class="export-popover">
-            <button type="button" onclick="clearLeadsScope('last_scan')">Remove last scan</button>
-            <button type="button" onclick="clearLeadsScope('dismissed')">Clear skipped</button>
-            <button type="button" class="is-danger" onclick="clearLeadsScope('all')">Clear all (empty page)</button>
+            <button type="button" onclick="clearLeadsScope('last_scan').catch(reportError)">Remove last scan</button>
+            <button type="button" onclick="clearLeadsScope('dismissed').catch(reportError)">Clear skipped</button>
+            <button type="button" class="is-danger" onclick="clearLeadsScope('all').catch(reportError)">Clear all prospects</button>
           </div>
         </details>
         <details id="exportMenu" class="export-menu is-hidden">
@@ -1736,7 +1781,7 @@ export function renderDashboardHtml(): string {
               <div id="accountQuotaText" class="account-quota"></div>
             </div>
             <button type="button" onclick="openConfigModal(0); closeMenus();">Edit profile</button>
-            <button type="button" class="is-danger" onclick="logoutAccount()">Sign out</button>
+            <button type="button" class="is-danger" onclick="logoutAccount().catch(reportError)">Sign out</button>
           </div>
         </details>
       </div>
@@ -1825,12 +1870,32 @@ export function renderDashboardHtml(): string {
             id="searchInput"
             class="field-input"
             type="search"
-            placeholder="Search..."
+            placeholder="Search prospects, skills or notes"
             aria-label="Search prospects"
           />
-          <div id="inboxTabs" class="inbox-tabs" role="tablist"></div>
+          <div class="lead-filters">
+            <select id="tierFilter" aria-label="Filter by tier">
+              <option value="">All tiers</option>
+              <option value="hot">Hot</option>
+              <option value="warm">Warm</option>
+              <option value="cold">Cold</option>
+            </select>
+            <select id="sourceFilter" aria-label="Filter by source">
+              <option value="">All sources</option>
+            </select>
+            <select id="leadSort" aria-label="Sort prospects">
+              <option value="score">Top score</option>
+              <option value="newest">Newest</option>
+            </select>
+          </div>
+          <div id="inboxTabs" class="inbox-tabs" role="group" aria-label="Prospect stage"></div>
         </div>
         <div id="leadList" class="ledger-list"></div>
+        <nav id="pageControls" class="page-controls" aria-label="Prospect pages" hidden>
+          <button class="btn btn-sm" id="prevPage" onclick="loadLeads(state.offset - pageSize)">Previous</button>
+          <span id="pageRange" aria-live="polite"></span>
+          <button class="btn btn-sm" id="nextPage" onclick="loadLeads(state.offset + pageSize)">Next</button>
+        </nav>
       </aside>
 
       <section id="inspector" class="dossier-pane" aria-label="Prospect details"></section>
@@ -1889,6 +1954,7 @@ export function renderDashboardHtml(): string {
         </div>
         <div class="scan-meta-right">
           <span id="scanTimer" class="scan-timer">0.0s</span>
+          <button class="btn btn-ghost btn-sm" id="hideScanBtn" onclick="closeScanModal()">Hide</button>
           <button id="scanStopBtn" type="button" class="btn btn-sm" onclick="handleScanActionBtn()">Stop</button>
         </div>
       </div>
@@ -1926,6 +1992,7 @@ export function renderDashboardHtml(): string {
         <button type="button" class="btn btn-ghost btn-sm" onclick="closeConfigModal()">Close</button>
       </div>
       <div id="wizardBody" class="wizard-body"></div>
+      <div id="profileError" role="alert"></div>
       <div id="wizardFooter" class="wizard-footer"></div>
     </div>
   </div>
@@ -1933,6 +2000,8 @@ export function renderDashboardHtml(): string {
   <script>
     const state = {
       overview: null,
+      offset: 0,
+      drafts: new Map(),
       leads: [],
       selectedId: null,
       activeTab: 'inbox',
@@ -1984,7 +2053,8 @@ export function renderDashboardHtml(): string {
       { key: 'redditBuyers', label: 'Reddit' },
       { key: 'hnBuyers', label: 'Hacker News' },
       { key: 'githubBounties', label: 'GitHub bounties' },
-      { key: 'domainAudit', label: 'Specific domains' }
+      { key: 'domainAudit', label: 'Specific domains' },
+      { key: 'rssSignals', label: 'RSS feeds' }
     ];
 
     const CUSTOMER_TYPE_LABELS = {
@@ -1994,7 +2064,6 @@ export function renderDashboardHtml(): string {
       'product-audit': 'Audit'
     };
 
-    const STAGES = ['new', 'saved', 'contacted', 'replied', 'won', 'dismissed'];
 
     function esc(str) {
       return String(str ?? '')
@@ -2004,8 +2073,26 @@ export function renderDashboardHtml(): string {
         .replace(/"/g, '&quot;');
     }
 
+    const pageSize = 50;
+    const searchInput = document.getElementById('searchInput');
+    const tierFilter = document.getElementById('tierFilter');
+    const sourceFilter = document.getElementById('sourceFilter');
+    const leadSort = document.getElementById('leadSort');
+
     function hasActiveFilters() {
-      return Boolean(document.getElementById('searchInput').value.trim());
+      return Boolean(searchInput.value.trim() || tierFilter.value || sourceFilter.value);
+    }
+
+    function resetFilters() {
+      searchInput.value = '';
+      tierFilter.value = '';
+      sourceFilter.value = '';
+      clearTimeout(searchTimer);
+      state.offset = 0;
+    }
+
+    function reportError(error) {
+      showBanner(error.message || 'Could not load prospects. Please try again.', true);
     }
 
     function showBanner(text, isError = false) {
@@ -2019,6 +2106,21 @@ export function renderDashboardHtml(): string {
       document.getElementById('statusBanner').classList.remove('visible');
     }
 
+    let returnFocus;
+    const dialogs = document.querySelectorAll('.modal-backdrop');
+    const modalObserver = new MutationObserver(() => {
+      const open = document.querySelector('.modal-backdrop.open');
+      document.querySelector('.shell').inert = Boolean(open);
+      if (open) {
+        if (!returnFocus) returnFocus = document.activeElement;
+        open.querySelector('input:not([type=hidden]), button:not(:disabled)')?.focus();
+      } else {
+        returnFocus?.focus();
+        returnFocus = null;
+      }
+    });
+    for (const dialog of dialogs) modalObserver.observe(dialog, { attributeFilter: ['class'] });
+
     function closeMenus() {
       document.getElementById('exportMenu').removeAttribute('open');
       document.getElementById('clearMenu').removeAttribute('open');
@@ -2030,7 +2132,9 @@ export function renderDashboardHtml(): string {
         headers: { 'Content-Type': 'application/json' },
         ...options
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => {
+        throw new Error('Peepers is unavailable right now. Please retry in a moment.');
+      });
       if (!res.ok) {
         if (res.status === 401 && data.authRequired) {
           openAuthModal('signup', data.error);
@@ -2054,7 +2158,7 @@ export function renderDashboardHtml(): string {
       document.getElementById('configBtn').classList.toggle('is-hidden', !configured || demo);
       document.getElementById('clearMenu').classList.toggle('is-hidden', totalStored === 0 || demo);
       document.getElementById('exportMenu').classList.toggle('is-hidden', totalStored === 0);
-      document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || showingEmptyCanvas || demo);
+      document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || (showingEmptyCanvas && !liveScan.running) || demo);
 
       document.getElementById('authSignInBtn').classList.toggle('is-hidden', !hosted || Boolean(user));
       document.getElementById('authSignUpBtn').classList.toggle('is-hidden', !hosted || Boolean(user) || demo);
@@ -2085,8 +2189,11 @@ export function renderDashboardHtml(): string {
         { id: 'all', label: 'All', count: Math.max(0, allCount) }
       ];
 
+      if (byStatus.dismissed || state.activeTab === 'dismissed') {
+        tabs.push({ id: 'dismissed', label: 'Skipped', count: byStatus.dismissed || 0 });
+      }
       document.getElementById('inboxTabs').innerHTML = tabs.map(t =>
-        '<button type="button" role="tab" class="inbox-tab ' + (state.activeTab === t.id ? 'active' : '') + '" onclick="switchTab(\\'' + t.id + '\\')">' +
+        '<button type="button" aria-pressed="' + (state.activeTab === t.id) + '" class="inbox-tab ' + (state.activeTab === t.id ? 'active' : '') + '" onclick="switchTab(\\'' + t.id + '\\')">' +
           esc(t.label) +
           (t.count > 0 ? '<span class="inbox-tab-count">' + t.count + '</span>' : '') +
         '</button>'
@@ -2094,6 +2201,7 @@ export function renderDashboardHtml(): string {
     }
 
     function switchTab(tabId) {
+      state.offset = 0;
       state.activeTab = tabId;
       state.selectedId = null;
       renderInboxTabs();
@@ -2102,13 +2210,24 @@ export function renderDashboardHtml(): string {
 
     async function clearLeadsScope(scope) {
       closeMenus();
+      const label = {
+        all: 'all prospects and scan history',
+        last_scan: 'prospects added during the latest scan',
+        dismissed: 'all skipped prospects'
+      };
+      if (scope !== 'all' && state.drafts.size) {
+        showBanner('Save your edits before clearing prospects.', true);
+        return;
+      }
+      if (!confirm('Permanently delete ' + label[scope] + '? This cannot be undone.')) return;
       const res = await api('/api/leads?scope=' + encodeURIComponent(scope), { method: 'DELETE' });
       state.selectedId = null;
       if (scope === 'all') {
         state.activeTab = 'inbox';
-        document.getElementById('searchInput').value = '';
+        resetFilters();
+        state.drafts.clear();
       }
-      await Promise.all([loadOverview(), loadLeads()]);
+      await refreshWorkspace();
       if (res.removed > 0) {
         const label = scope === 'last_scan'
           ? 'Removed ' + res.removed + ' prospect' + (res.removed === 1 ? '' : 's') + ' from last scan.'
@@ -2121,8 +2240,19 @@ export function renderDashboardHtml(): string {
       }
     }
 
+    let overviewRequest = 0;
     async function loadOverview() {
-      state.overview = await api('/api/overview');
+      const request = ++overviewRequest;
+      const overview = await api('/api/overview');
+      if (request !== overviewRequest) return;
+      if (state.overview && state.overview.user?.id !== overview.user?.id) resetWorkspaceView();
+      state.overview = overview;
+      const source = sourceFilter.value;
+      sourceFilter.replaceChildren(new Option('All sources', ''));
+      for (const entry of overview.sources) {
+        sourceFilter.add(new Option(SOURCE_SHORT_NAMES[entry.id] || entry.name, entry.id));
+      }
+      sourceFilter.value = source;
       const { stats } = state.overview;
       document.getElementById('statTotal').textContent = stats.total;
       document.getElementById('statTotalLabel').textContent = stats.total === 1 ? 'prospect' : 'prospects';
@@ -2131,57 +2261,61 @@ export function renderDashboardHtml(): string {
       document.getElementById('statWon').textContent = stats.byStatus.won || 0;
       syncTopbarControls();
       renderInboxTabs();
+      setScanButtonsBusy(liveScan.running);
     }
 
-    async function loadLeads() {
-      const params = new URLSearchParams();
-      const search = document.getElementById('searchInput').value.trim();
-      if (search) params.set('search', search);
-      if (state.activeTab === 'inbox') params.set('status', 'new');
-      else if (state.activeTab === 'saved') params.set('status', 'saved');
-
-      const data = await api('/api/leads?' + params.toString());
-      let list = data.leads;
-      if (state.activeTab === 'contacted') {
-        list = list.filter(l => l.status === 'contacted' || l.status === 'replied' || l.status === 'won');
-      } else if (state.activeTab === 'all') {
-        list = list.filter(l => l.status !== 'dismissed');
-      }
-
-      // If Inbox is empty but saved/sent prospects exist, fall back cleanly on first load
-      const totalStored = state.overview?.stats?.total ?? list.length;
-      if (state.activeTab === 'inbox' && list.length === 0 && totalStored > 0 && !search) {
-        const byStatus = state.overview?.stats?.byStatus || {};
-        if ((byStatus.new || 0) === 0 && (byStatus.saved || 0) + (byStatus.contacted || 0) + (byStatus.replied || 0) + (byStatus.won || 0) > 0) {
-          state.activeTab = 'all';
-          renderInboxTabs();
-          return loadLeads();
-        }
-      }
-
-      state.leads = list;
-
-      const showEmptyCanvas = totalStored === 0 && !hasActiveFilters();
-      document.getElementById('workbench').classList.toggle('is-empty', showEmptyCanvas);
-      syncTopbarControls();
-
-      renderLedger();
-
-      if (state.selectedId) {
-        const match = state.leads.find(l => l.id === state.selectedId);
-        if (match) {
-          renderDossier(match);
-          return;
-        }
-      }
-      if (state.leads[0]) {
-        state.selectedId = state.leads[0].id;
+    let listRequest = 0;
+    async function loadLeads(offset = state.offset) {
+      const request = ++listRequest;
+      const list = document.getElementById('leadList');
+      const params = new URLSearchParams({ limit: pageSize, offset, sort: leadSort.value });
+      if (searchInput.value.trim()) params.set('search', searchInput.value.trim());
+      if (tierFilter.value) params.set('tier', tierFilter.value);
+      if (sourceFilter.value) params.set('sourceId', sourceFilter.value);
+      tierFilter.classList.toggle('filtered', !!tierFilter.value);
+      sourceFilter.classList.toggle('filtered', !!sourceFilter.value);
+      const stages = {
+        inbox: 'new', saved: 'saved', dismissed: 'dismissed',
+        contacted: 'contacted,replied,won', all: 'new,saved,contacted,replied,won'
+      };
+      params.set('statuses', stages[state.activeTab]);
+      list.setAttribute('aria-busy', 'true');
+      try {
+        const data = await api('/api/leads?' + params);
+        if (request !== listRequest) return;
+        if (offset && !data.leads.length) return loadLeads(Math.max(0, offset - pageSize));
+        const previousId = state.selectedId;
+        state.leads = data.leads;
+        state.offset = offset;
+        const lead = state.leads.find(item => item.id === previousId) || state.leads[0];
+        state.selectedId = lead?.id || null;
+        const empty = !state.overview.stats.total && !hasActiveFilters() && !lead;
+        document.getElementById('workbench').classList.toggle('is-empty', empty);
+        document.getElementById('pageControls').hidden = !offset && !data.hasMore;
+        document.getElementById('prevPage').disabled = offset === 0;
+        document.getElementById('nextPage').disabled = !data.hasMore;
+        document.getElementById('pageRange').textContent = (offset + 1) + ' to ' + (offset + data.total);
+        syncTopbarControls();
         renderLedger();
-        renderDossier(state.leads[0]);
-      } else {
-        state.selectedId = null;
-        renderEmptyCanvas();
+        if (previousId !== state.selectedId) {
+          list.scrollTop = 0;
+          document.getElementById('inspector').scrollTop = 0;
+        }
+        if (lead) renderDossier(lead);
+        else renderEmptyCanvas();
+      } catch (error) {
+        if (request === listRequest) {
+          reportError(error);
+          list.innerHTML = '<div class="ledger-empty"><button class="btn btn-sm" onclick="loadLeads()">Retry</button></div>';
+        }
+      } finally {
+        if (request === listRequest) list.removeAttribute('aria-busy');
       }
+    }
+
+    async function refreshWorkspace() {
+      await loadOverview();
+      await loadLeads();
     }
 
     function renderLedger() {
@@ -2192,7 +2326,9 @@ export function renderDashboardHtml(): string {
           : state.activeTab === 'inbox'
             ? 'Inbox is clear.'
             : 'Nothing here yet.';
-        el.innerHTML = '<div class="ledger-empty">' + msg + '</div>';
+        const reset = hasActiveFilters()
+          ? '<button class="btn btn-sm" onclick="resetFilters();loadLeads()">Clear filters</button>' : '';
+        el.innerHTML = '<div class="ledger-empty">' + msg + reset + '</div>';
         return;
       }
 
@@ -2262,10 +2398,16 @@ export function renderDashboardHtml(): string {
       state.selectedId = id;
       const lead = state.leads.find(l => l.id === id);
       renderLedger();
-      if (lead) renderDossier(lead);
+      if (lead) {
+        renderDossier(lead);
+        const inspector = document.getElementById('inspector');
+        inspector.scrollTop = 0;
+        if (matchMedia('(max-width: 960px)').matches) inspector.scrollIntoView({ block: 'start' });
+      }
     }
 
     function renderDossier(lead) {
+      const draft = state.drafts.get(lead.id);
       const audit = lead.audit;
       let auditSection = '';
       if (audit) {
@@ -2327,7 +2469,7 @@ export function renderDashboardHtml(): string {
       }
 
       const validBudget = lead.budgetText && /\\d/.test(lead.budgetText) ? lead.budgetText : '';
-      const reachUrl = contacts.email ? ('mailto:' + contacts.email) : lead.url;
+      const reachUrl = contacts.email ? ('mailto:' + contacts.email) : (contacts.contactPage || lead.url);
       const isSaved = lead.status === 'saved';
 
       const stageLabel = lead.status ? (lead.status.charAt(0).toUpperCase() + lead.status.slice(1)) : 'New';
@@ -2362,6 +2504,7 @@ export function renderDashboardHtml(): string {
               '<h2 class="dossier-title">' + esc(lead.title) + '</h2>' +
               '<div class="dossier-meta">' +
                 '<span>' + esc(SOURCE_SHORT_NAMES[lead.sourceId] || lead.sourceName) + '</span>' +
+                (lead.url === 'https://peepers.tech' ? '' : '<a href="' + esc(lead.url) + '" target="_blank" rel="noopener">View source</a>') +
                 (validBudget ? '<span class="chip chip-budget">' + esc(validBudget) + '</span>' : '') +
               '</div>' +
             '</div>' +
@@ -2369,9 +2512,11 @@ export function renderDashboardHtml(): string {
 
           '<div class="action-bar">' +
             '<div class="action-bar-left">' +
-              '<button type="button" class="btn btn-primary" onclick="reachOut(\\'' + esc(lead.id) + '\\', \\'' + esc(reachUrl).replace(/'/g, "\\\\'") + '\\')">Copy pitch &amp; open</button>' +
-              '<button type="button" class="btn" onclick="updateStatus(\\'' + esc(lead.id) + '\\', \\'' + (isSaved ? 'new' : 'saved') + '\\')">' + (isSaved ? 'Saved' : 'Save') + '</button>' +
-              '<button type="button" class="btn btn-ghost" onclick="skipLead(\\'' + esc(lead.id) + '\\')">Skip</button>' +
+              '<button type="button" class="btn btn-primary" id="reachBtn">Copy pitch &amp; open</button>' +
+              (lead.status === 'dismissed'
+                ? '<button class="btn" id="restoreBtn">Restore to inbox</button>'
+                : '<button class="btn" id="saveBtn">' + (isSaved ? 'Unsave' : 'Save') + '</button>' +
+                  '<button class="btn btn-ghost" id="skipBtn">Skip</button>') +
             '</div>' +
             stageDropdownHtml +
           '</div>' +
@@ -2381,9 +2526,11 @@ export function renderDashboardHtml(): string {
           '<div class="dossier-section">' +
             '<div class="section-header-row">' +
               '<h3 class="section-heading">Outreach pitch</h3>' +
+              (state.overview.demoMode ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="copyPitch()">Copy</button>') +
               '<button type="button" class="btn btn-ghost btn-sm" onclick="saveNotesAndPitch(\\'' + esc(lead.id) + '\\')">Save edit</button>' +
             '</div>' +
-            '<textarea id="pitchInput" class="field-textarea pitch-editor">' + esc(lead.pitchDraft) + '</textarea>' +
+            '<div class="draft-hint" id="draftHint" role="status"></div>' +
+            '<textarea id="pitchInput" aria-label="Outreach pitch" class="field-textarea pitch-editor">' + esc(draft?.pitchDraft ?? lead.pitchDraft) + '</textarea>' +
           '</div>' +
 
           '<div class="dossier-section">' +
@@ -2400,101 +2547,95 @@ export function renderDashboardHtml(): string {
           (contactRows.length ? '<div class="dossier-section"><h3 class="section-heading">Contact</h3><div class="contact-list">' + contactRows.join('') + '</div></div>' : '') +
 
           '<div class="dossier-section">' +
-            '<details class="advanced-toggle" style="margin-top:0;"' + (lead.notes ? ' open' : '') + '>' +
+            '<details class="advanced-toggle" style="margin-top:0;"' + ((draft?.notes ?? lead.notes) ? ' open' : '') + '>' +
               '<summary>Notes</summary>' +
               '<div class="advanced-box">' +
-                '<textarea id="notesInput" class="field-textarea notes-editor" placeholder="Add follow-up notes...">' + esc(lead.notes || '') + '</textarea>' +
+                '<textarea id="notesInput" aria-label="Follow-up notes" class="field-textarea notes-editor" placeholder="Add follow-up notes...">' + esc(draft?.notes ?? lead.notes ?? '') + '</textarea>' +
                 '<div class="editor-footer"><button type="button" class="btn btn-sm" onclick="saveNotesAndPitch(\\'' + esc(lead.id) + '\\')">Save note</button></div>' +
               '</div>' +
             '</details>' +
           '</div>' +
         '</div>';
-    }
-
-    async function reachOut(id, targetUrl) {
-      const pitchEl = document.getElementById('pitchInput');
-      if (pitchEl) {
-        try { await navigator.clipboard.writeText(pitchEl.value); } catch {}
+      if (state.overview.demoMode) {
+        document.getElementById('reachBtn').textContent = 'Copy pitch';
       }
+      document.getElementById('reachBtn').onclick = () => reachOut(lead, reachUrl);
+      const restore = document.getElementById('restoreBtn');
+      if (restore) {
+        restore.onclick = () => updateStatus(lead.id, 'new');
+      } else {
+        document.getElementById('saveBtn').onclick = () => updateStatus(lead.id, isSaved ? 'new' : 'saved');
+        document.getElementById('skipBtn').onclick = () => updateStatus(lead.id, 'dismissed');
+      }
+
+      const pitch = document.getElementById('pitchInput');
+      const notes = document.getElementById('notesInput');
+      const hint = document.getElementById('draftHint');
+      const trackChanges = () => {
+        const patch = {};
+        if (notes.value !== (lead.notes || '')) patch.notes = notes.value;
+        if (pitch.value !== lead.pitchDraft) patch.pitchDraft = pitch.value;
+        if (Object.keys(patch).length) state.drafts.set(lead.id, patch);
+        else state.drafts.delete(lead.id);
+        hint.textContent = state.drafts.has(lead.id) ? 'Unsaved changes' : '';
+      };
+      pitch.oninput = notes.oninput = trackChanges;
+      trackChanges();
+    }
+
+    window.addEventListener('beforeunload', (event) => {
+      if (state.drafts.size) event.preventDefault();
+    });
+
+    async function reachOut(lead, targetUrl) {
+      const copied = copyPitch();
+      if (state.overview.demoMode) return;
       window.open(targetUrl, '_blank', 'noopener');
-      await api('/api/leads/' + encodeURIComponent(id), {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'contacted' })
-      });
-      showBanner('Pitch copied — marked Contacted.');
-      await Promise.all([loadOverview(), loadLeads()]);
+      if (!await copied) return;
+      if (['new', 'saved'].includes(lead.status)) {
+        await updateStatus(lead.id, 'contacted');
+      }
     }
 
-    async function skipLead(id) {
-      const idx = state.leads.findIndex(l => l.id === id);
-      const nextLead = state.leads[idx + 1] || state.leads[idx - 1] || null;
-      state.selectedId = nextLead ? nextLead.id : null;
-      await api('/api/leads/' + encodeURIComponent(id), {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'dismissed' })
-      });
-      await Promise.all([loadOverview(), loadLeads()]);
-    }
-
+    const pendingEdits = new Set();
     async function updateStatus(id, status) {
-      await api('/api/leads/' + encodeURIComponent(id), {
-        method: 'PATCH',
-        body: JSON.stringify({ status })
-      });
-      await Promise.all([loadOverview(), loadLeads()]);
+      if (pendingEdits.has(id)) return;
+      const patch = state.drafts.get(id);
+      if (!patch && !status) return;
+      pendingEdits.add(id);
+      try {
+        await api('/api/leads/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: JSON.stringify({ ...patch, status })
+        });
+        if (state.drafts.get(id) === patch) state.drafts.delete(id);
+        if (status === 'dismissed') showBanner('Moved to Skipped. You can restore it there.');
+        else if (status === 'new') showBanner('Moved to inbox.');
+        else if (status) showBanner('Marked as ' + status + '.');
+        else showBanner('Edits saved.');
+        if (status) await refreshWorkspace();
+        else await loadLeads();
+      } catch (error) {
+        reportError(error);
+      } finally {
+        pendingEdits.delete(id);
+      }
     }
 
-    async function saveNotesAndPitch(id) {
-      const notesEl = document.getElementById('notesInput');
-      const pitchEl = document.getElementById('pitchInput');
-      const payload = {};
-      if (notesEl) payload.notes = notesEl.value;
-      if (pitchEl) payload.pitchDraft = pitchEl.value;
-      await api('/api/leads/' + encodeURIComponent(id), {
-        method: 'PATCH',
-        body: JSON.stringify(payload)
-      });
-      showBanner('Saved.');
-      await loadLeads();
-    }
-
-    async function removeLead(id) {
-      await api('/api/leads/' + encodeURIComponent(id), { method: 'DELETE' });
-      state.selectedId = null;
-      await Promise.all([loadOverview(), loadLeads()]);
+    function saveNotesAndPitch(id) {
+      return updateStatus(id);
     }
 
     async function copyPitch() {
       const text = document.getElementById('pitchInput').value;
       try {
         await navigator.clipboard.writeText(text);
-        showBanner('Copied.');
+        showBanner('Pitch copied.');
+        return true;
       } catch {
-        showBanner('Copy blocked by browser.', true);
+        showBanner('Select the pitch and copy it manually. Your browser blocked copying.', true);
+        return false;
       }
-    }
-
-    function describeScanTargets(cfg) {
-      const parts = [];
-      if (cfg.sources.exaBuyers?.enabled && state.overview?.exaConfigured) {
-        parts.push('Exa AI search');
-      }
-      if (cfg.sources.localBusiness.enabled && cfg.sources.localBusiness.locations.length && cfg.sources.localBusiness.categories.length) {
-        parts.push('Local businesses (' + cfg.sources.localBusiness.locations.join(', ') + ')');
-      }
-      if (cfg.sources.redditBuyers.enabled && cfg.sources.redditBuyers.subreddits.length) {
-        parts.push('Reddit');
-      }
-      if (cfg.sources.hnBuyers.enabled && cfg.sources.hnBuyers.queries.length) {
-        parts.push('Hacker News');
-      }
-      if (cfg.sources.githubBounties.enabled) {
-        parts.push('GitHub bounties');
-      }
-      if (cfg.sources.domainAudit.enabled && cfg.sources.domainAudit.domains.length) {
-        parts.push('Domains (' + cfg.sources.domainAudit.domains.length + ')');
-      }
-      return parts;
     }
 
     const SOURCE_SHORT_NAMES = {
@@ -2508,7 +2649,7 @@ export function renderDashboardHtml(): string {
     };
 
     const liveScan = {
-      es: null,
+      controller: null,
       running: false,
       startedAt: 0,
       timerId: null,
@@ -2554,55 +2695,49 @@ export function renderDashboardHtml(): string {
       }).join('');
     }
 
-    function openScannedLead(id) {
-      closeScanModal();
-      state.selectedId = id;
-      loadLeads();
+    async function openScannedLead(id) {
+      document.getElementById('scanModal').classList.remove('open');
+      try {
+        const { lead } = await api('/api/leads/' + encodeURIComponent(id));
+        await showResult(lead);
+      } catch (error) {
+        reportError(error);
+      }
+    }
+
+    async function showResult(lead) {
+      resetFilters();
+      state.activeTab = lead.status === 'dismissed' ? 'dismissed' : 'all';
+      leadSort.value = 'newest';
+      state.selectedId = lead.id;
+      await refreshWorkspace();
+      if (state.selectedId !== lead.id) {
+        state.selectedId = lead.id;
+        renderLedger();
+        renderDossier(lead);
+      }
+      document.getElementById('inspector').scrollTop = 0;
     }
 
     function closeScanModal() {
-      if (liveScan.running) stopLiveScan();
       document.getElementById('scanModal').classList.remove('open');
     }
 
-    function stopLiveScan() {
-      if (liveScan.es) {
-        liveScan.es.close();
-        liveScan.es = null;
-      }
-      if (liveScan.timerId) {
-        clearInterval(liveScan.timerId);
-        liveScan.timerId = null;
-      }
-      liveScan.running = false;
-      const dot = document.getElementById('scanPulseDot');
-      dot.classList.add('is-done');
-      document.getElementById('scanHeading').textContent = 'Scan stopped';
-      const actionBtn = document.getElementById('scanStopBtn');
-      actionBtn.textContent = 'Close';
-      actionBtn.className = 'btn btn-primary btn-sm';
-      setScanButtonsBusy(false);
-    }
-
     function handleScanActionBtn() {
-      if (liveScan.running) {
-        stopLiveScan();
-        loadOverview().then(loadLeads);
-      } else {
-        closeScanModal();
-      }
+      if (liveScan.running) liveScan.controller.abort();
+      else closeScanModal();
     }
 
     function setScanButtonsBusy(busy) {
       const topBtn = document.getElementById('scanBtn');
       if (topBtn) {
-        topBtn.disabled = busy;
-        topBtn.textContent = busy ? 'Scanning...' : 'New scan';
+        topBtn.disabled = false;
+        topBtn.textContent = busy ? 'View scan' : 'New scan';
       }
       const emptyBtn = document.getElementById('emptyScanBtn');
       if (emptyBtn) {
-        emptyBtn.disabled = busy;
-        emptyBtn.textContent = busy ? 'Scanning...' : 'New scan';
+        emptyBtn.disabled = false;
+        emptyBtn.textContent = busy ? 'View scan' : 'New scan';
       }
     }
 
@@ -2621,7 +2756,8 @@ export function renderDashboardHtml(): string {
       { id: 'reddit-buyers', configKey: 'redditBuyers', label: 'Reddit' },
       { id: 'hn-buyers', configKey: 'hnBuyers', label: 'Hacker News' },
       { id: 'github-bounties', configKey: 'githubBounties', label: 'GitHub bounties' },
-      { id: 'domain-audit', configKey: 'domainAudit', label: 'Target domains' }
+      { id: 'domain-audit', configKey: 'domainAudit', label: 'Target domains' },
+      { id: 'rss-signals', configKey: 'rssSignals', label: 'RSS feeds' }
     ];
 
     function openNewScanModal() {
@@ -2639,8 +2775,10 @@ export function renderDashboardHtml(): string {
       }
       const cfg = state.overview.config;
       const enabledIds = (state.overview.sources || [])
-        .filter(s => s.enabled)
+        .filter(s => s.enabled && (s.id !== 'exa-buyers' ||
+          (state.overview.exaConfigured && state.overview.exaQuota?.allowed !== false)))
         .map(s => s.id);
+      document.getElementById('newScanBody').replaceChildren();
       scanDraft.focus = '';
       scanDraft.selectedSourceIds = enabledIds.length > 0 ? [...enabledIds] : [];
       scanDraft.cities = [...(cfg.sources.localBusiness.locations || [])];
@@ -2675,6 +2813,7 @@ export function renderDashboardHtml(): string {
       const input = document.getElementById('scanCityInput');
       const val = (input?.value || '').trim();
       if (!val) return;
+      input.value = '';
       if (!scanDraft.cities.some(c => c.toLowerCase() === val.toLowerCase())) {
         scanDraft.cities.push(val);
       }
@@ -2697,6 +2836,7 @@ export function renderDashboardHtml(): string {
       const input = document.getElementById('scanDomainInput');
       const val = (input?.value || '').trim();
       if (!val) return;
+      input.value = '';
       if (!scanDraft.domains.includes(val)) {
         scanDraft.domains.push(val);
       }
@@ -2718,11 +2858,24 @@ export function renderDashboardHtml(): string {
       scanDraft.focus = val;
     }
 
+    function preserveInputValues(container) {
+      const inputs = Array.from(container.querySelectorAll('input[id]'));
+      const values = inputs.map(input => [input.id, input.value]);
+      return () => {
+        for (const [id, value] of values) {
+          const input = document.getElementById(id);
+          if (input) input.value = value;
+        }
+      };
+    }
+
     function renderNewScanModal() {
+      const restoreInputs = preserveInputValues(document.getElementById('newScanBody'));
       const totalStored = state.overview?.stats?.total ?? 0;
 
       const exaQuota = state.overview?.exaQuota;
       const sourcePills = SCAN_SOURCE_ITEMS.map(item => {
+        if (item.id === 'rss-signals' && !state.overview.config.sources.rssSignals?.feeds?.length) return '';
         const isExaUnset = item.id === 'exa-buyers' && !state.overview?.exaConfigured;
         const isExaExhausted = item.id === 'exa-buyers' && exaQuota && !exaQuota.allowed;
         const disabled = isExaUnset || isExaExhausted;
@@ -2802,6 +2955,7 @@ export function renderDashboardHtml(): string {
         domainBlock +
         clearToggle;
 
+      restoreInputs();
       syncNewScanFooter();
     }
 
@@ -2851,6 +3005,7 @@ export function renderDashboardHtml(): string {
         return;
       }
 
+      if (scanDraft.clearFirst && !confirm('Delete all prospects and scan history before starting? This cannot be undone.')) return;
       const opts = {
         sources: [...scanDraft.selectedSourceIds],
         focus: scanDraft.focus.trim(),
@@ -2882,7 +3037,10 @@ export function renderDashboardHtml(): string {
       if (liveScan.running) return;
       hideBanner();
 
+      liveScan.controller = new AbortController();
       liveScan.running = true;
+      syncTopbarControls();
+      document.getElementById('hideScanBtn').classList.remove('is-hidden');
       liveScan.startedAt = Date.now();
       liveScan.checked = 0;
       liveScan.found = 0;
@@ -2922,21 +3080,17 @@ export function renderDashboardHtml(): string {
       }
       if (scanOptions?.clearFirst) streamParams.set('clear', 'true');
 
-      const es = new EventSource('/api/scan/stream?' + streamParams.toString());
-      liveScan.es = es;
-
-      let refreshTimer = null;
-      const scheduleLeadRefresh = () => {
-        if (refreshTimer) return;
-        refreshTimer = setTimeout(async () => {
-          refreshTimer = null;
-          await Promise.all([loadOverview(), loadLeads()]);
-        }, 450);
-      };
-
-      es.onmessage = async (msg) => {
-        const ev = JSON.parse(msg.data);
+      const signal = liveScan.controller.signal;
+      let summary;
+      function receive(ev) {
         if (ev.type === 'scan_start') {
+          if (scanOptions?.clearFirst) {
+            state.drafts.clear();
+            state.leads = [];
+            state.selectedId = null;
+            renderLedger();
+            renderEmptyCanvas();
+          }
           liveScan.sources = ev.sources.map(s => ({ id: s.id, name: s.name, state: 'pending', detail: 'Waiting' }));
         } else if (ev.type === 'source_start') {
           const row = liveScan.sources.find(s => s.id === ev.sourceId);
@@ -2962,7 +3116,6 @@ export function renderDashboardHtml(): string {
             title: ev.lead.title
           });
           if (liveScan.feed.length > 24) liveScan.feed.pop();
-          scheduleLeadRefresh();
         } else if (ev.type === 'lead_rejected') {
           liveScan.checked += 1;
           liveScan.filtered += 1;
@@ -2975,63 +3128,67 @@ export function renderDashboardHtml(): string {
               : ev.metrics.fetched + ' checked, ' + ev.metrics.qualified + ' found';
           }
         } else if (ev.type === 'scan_done') {
-          es.close();
-          liveScan.es = null;
-          liveScan.running = false;
-          if (liveScan.timerId) {
-            clearInterval(liveScan.timerId);
-            liveScan.timerId = null;
-          }
-          liveScan.checked = ev.summary.totalFetched;
-          liveScan.found = ev.summary.totalQualified;
-          liveScan.filtered = ev.summary.totalRejected;
-          dot.className = 'pulse-dot is-done';
-          document.getElementById('scanHeading').textContent =
-            ev.summary.totalQualified > 0
-              ? 'Found ' + ev.summary.totalQualified + ' prospect' + (ev.summary.totalQualified === 1 ? '' : 's')
-              : 'Scan complete';
-          actionBtn.textContent = ev.summary.totalQualified > 0 ? 'View prospects' : 'Close';
-          actionBtn.className = 'btn btn-primary btn-sm';
-          setScanButtonsBusy(false);
-          if (ev.summary.totalQualified > 0) {
-            state.activeTab = 'inbox';
-            state.selectedId = ev.summary.leads?.[0]?.id || null;
-          }
-          await Promise.all([loadOverview(), loadLeads()]);
+          summary = ev.summary;
+          liveScan.checked = summary.totalFetched;
+          liveScan.found = summary.totalQualified;
+          liveScan.filtered = summary.totalRejected;
         } else if (ev.type === 'scan_error') {
-          es.close();
-          liveScan.es = null;
-          liveScan.running = false;
-          if (liveScan.timerId) {
-            clearInterval(liveScan.timerId);
-            liveScan.timerId = null;
-          }
-          dot.className = 'pulse-dot is-error';
-          document.getElementById('scanHeading').textContent = 'Scan failed';
-          liveScan.feed.unshift({ kind: 'log', text: ev.message });
-          actionBtn.textContent = 'Close';
-          actionBtn.className = 'btn btn-primary btn-sm';
-          setScanButtonsBusy(false);
+          throw new Error(ev.message);
         }
         renderLiveScan();
-      };
+      }
 
-      es.onerror = () => {
-        if (!liveScan.running) return;
-        es.close();
-        liveScan.es = null;
-        liveScan.running = false;
-        if (liveScan.timerId) {
-          clearInterval(liveScan.timerId);
-          liveScan.timerId = null;
+      let heading = 'Scan stopped';
+      try {
+        const response = await fetch('/api/scan/stream?' + streamParams, { signal });
+        if (!response.ok) {
+          const details = await response.json().catch(() => ({}));
+          if (details.authRequired) {
+            closeScanModal();
+            openAuthModal('login', details.error);
+          }
+          throw new Error(details.error || 'Scan failed (HTTP ' + response.status + ')');
         }
-        dot.className = 'pulse-dot is-error';
-        document.getElementById('scanHeading').textContent = 'Connection lost';
-        actionBtn.textContent = 'Close';
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let pending = '';
+        while (!summary) {
+          const { done, value } = await reader.read();
+          if (done) throw new Error('Connection lost. Check saved prospects before retrying.');
+          const frames = (pending + value).split('\\n\\n');
+          pending = frames.pop();
+          for (const frame of frames) {
+            if (frame.startsWith('data:')) receive(JSON.parse(frame.slice(5)));
+          }
+        }
+        heading = summary.newLeads + ' new, ' + summary.updatedLeads + ' updated';
+        dot.className = 'pulse-dot is-done';
+        if (summary.newLeads && document.getElementById('scanModal').classList.contains('open')) {
+          resetFilters();
+          state.activeTab = 'inbox';
+          leadSort.value = 'newest';
+          state.selectedId = null;
+        }
+      } catch (error) {
+        dot.className = signal.aborted ? 'pulse-dot is-done' : 'pulse-dot is-error';
+        if (!signal.aborted) {
+          heading = 'Scan failed';
+          liveScan.feed.unshift({ kind: 'log', text: error.message });
+        }
+      } finally {
+        clearInterval(liveScan.timerId);
+        liveScan.running = false;
+        liveScan.controller = null;
+        document.getElementById('hideScanBtn').classList.add('is-hidden');
+        document.getElementById('scanHeading').textContent = heading;
+        actionBtn.textContent = summary?.totalQualified ? 'View prospects' : 'Close';
         actionBtn.className = 'btn btn-primary btn-sm';
         setScanButtonsBusy(false);
         renderLiveScan();
-      };
+        if (!document.getElementById('scanModal').classList.contains('open')) {
+          showBanner(heading, !summary && !signal.aborted);
+        }
+        await refreshWorkspace().catch(reportError);
+      }
     }
 
     function closeAllCustomSelects(exceptId) {
@@ -3133,7 +3290,7 @@ export function renderDashboardHtml(): string {
           } else {
             state.selectedId = res.lead.id;
             showBanner(res.lead.title + ' — score ' + res.lead.score + '.');
-            await Promise.all([loadOverview(), loadLeads()]);
+            await refreshWorkspace();
           }
         } else {
           showBanner(res.qualification?.rejectionReason || 'No matching issues found.');
@@ -3152,12 +3309,15 @@ export function renderDashboardHtml(): string {
         openAuthModal('signup', 'Create a free account to customize your profile.');
         return;
       }
+      document.getElementById('profileError').textContent = '';
       const cfg = JSON.parse(JSON.stringify(state.overview.config));
       const configured = Boolean(state.overview?.configured);
       if (cfg.profile.name === 'Your Name / Studio') cfg.profile.name = '';
+      cfg.sources.rssSignals ??= { enabled: false, feeds: [], maxAgeDays: 7 };
       if (!configured) {
         cfg.sources.localBusiness.locations = [];
       }
+      document.getElementById('wizardBody').replaceChildren();
       state.draftConfig = cfg;
       state.wizardHasChoice = configured;
       state.wizardStep = initialStep;
@@ -3173,7 +3333,7 @@ export function renderDashboardHtml(): string {
       if (e.target === e.currentTarget) closeNewScanModal();
     });
     document.getElementById('scanModal').addEventListener('click', (e) => {
-      if (e.target === e.currentTarget && !liveScan.running) closeScanModal();
+      if (e.target === e.currentTarget) closeScanModal();
     });
     document.getElementById('configModal').addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeConfigModal();
@@ -3186,16 +3346,55 @@ export function renderDashboardHtml(): string {
     });
 
     document.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented) return;
+      if (e.key === 'Tab') {
+        const modal = document.querySelector('.modal-backdrop.open');
+        if (!modal) return;
+        const controls = [...modal.querySelectorAll('button:enabled, input:enabled, textarea:enabled, summary, a[href]')]
+          .filter(el => el.getClientRects().length > 0);
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 's' && e.target.matches('#pitchInput, #notesInput')) {
+        e.preventDefault();
+        saveNotesAndPitch(state.selectedId);
+      }
       if (e.key === 'Escape') {
+        closeAuthModal();
         closeNewScanModal();
         closeConfigModal();
-        if (!liveScan.running) closeScanModal();
+        closeScanModal();
         closeMenus();
       }
     });
 
     function goWizardStep(step) {
       if (step > 0 && !state.wizardHasChoice) return;
+      document.getElementById('profileError').textContent = '';
+      if (step > state.wizardStep) {
+        if (!addFeed()) return;
+        if (state.draftConfig.sources.rssSignals.enabled && !state.draftConfig.sources.rssSignals.feeds.length && state.wizardStep === 2) {
+          document.getElementById('profileError').textContent = 'Add a feed or turn off RSS feeds.';
+          return;
+        }
+        const pendingCity = document.getElementById('customCityInput')?.value.trim();
+        const pendingDomain = document.getElementById('customDomainInput')?.value.trim();
+        if (document.getElementById('customSkillInput')?.value.trim()) addCustomSkill();
+        const sources = state.draftConfig.sources;
+        if (pendingCity && !sources.localBusiness.locations.some(city => city.toLowerCase() === pendingCity.toLowerCase())) {
+          sources.localBusiness.locations.push(pendingCity);
+        }
+        if (pendingDomain && !sources.domainAudit.domains.includes(pendingDomain)) {
+          sources.domainAudit.domains.push(pendingDomain);
+        }
+      }
       state.wizardStep = Math.max(0, Math.min(3, step));
       renderWizard();
     }
@@ -3229,12 +3428,40 @@ export function renderDashboardHtml(): string {
       const input = document.getElementById('customSkillInput');
       const val = (input?.value || '').trim();
       if (!val) return;
+      input.value = '';
       if (!state.draftConfig.profile.skills.some(s => s.toLowerCase() === val.toLowerCase())) {
         state.draftConfig.profile.skills.push(val);
       }
       if (!state.draftConfig.profile.includeKeywords.some(k => k.toLowerCase() === val.toLowerCase())) {
         state.draftConfig.profile.includeKeywords.push(val.toLowerCase());
       }
+      renderWizard();
+    }
+
+    function addFeed() {
+      const input = document.getElementById('feedUrl');
+      const value = input?.value.trim();
+      if (!value) return true;
+      let url;
+      try {
+        url = new URL(value);
+        if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+      } catch {
+        document.getElementById('profileError').textContent = 'Enter a full RSS or Atom URL starting with https:// or http://.';
+        input.focus();
+        return false;
+      }
+      const feeds = state.draftConfig.sources.rssSignals.feeds;
+      if (!feeds.some(feed => feed.url === url.href)) {
+        feeds.push({ name: url.hostname, url: url.href, auditLinks: false });
+      }
+      document.getElementById('profileError').textContent = '';
+      input.value = '';
+      return true;
+    }
+
+    function removeFeed(index) {
+      state.draftConfig.sources.rssSignals.feeds.splice(index, 1);
       renderWizard();
     }
 
@@ -3263,6 +3490,7 @@ export function renderDashboardHtml(): string {
       const input = document.getElementById('customCityInput');
       const val = (input?.value || '').trim();
       if (!val) return;
+      input.value = '';
       if (!state.draftConfig.sources.localBusiness.locations.some(c => c.toLowerCase() === val.toLowerCase())) {
         state.draftConfig.sources.localBusiness.locations.push(val);
       }
@@ -3273,6 +3501,7 @@ export function renderDashboardHtml(): string {
       const input = document.getElementById('customDomainInput');
       const val = (input?.value || '').trim();
       if (!val) return;
+      input.value = '';
       if (!state.draftConfig.sources.domainAudit.domains.includes(val)) {
         state.draftConfig.sources.domainAudit.domains.push(val);
       }
@@ -3304,6 +3533,7 @@ export function renderDashboardHtml(): string {
       ).join('');
 
       const body = document.getElementById('wizardBody');
+      const restoreInputs = preserveInputValues(body);
       const footer = document.getElementById('wizardFooter');
 
       if (step === 0) {
@@ -3383,11 +3613,24 @@ export function renderDashboardHtml(): string {
             '</div>';
         }
 
+        const rss = cfg.sources.rssSignals;
+        const feedBlock = rss.enabled
+          ? '<label class="wizard-sublabel" for="feedUrl">RSS or Atom feeds</label>' +
+            '<div class="pill-cloud">' + rss.feeds.map((feed, index) =>
+              '<button type="button" class="toggle-pill selected" onclick="removeFeed(' + index + ')">' +
+                esc(feed.url) + ' &times;</button>'
+            ).join('') + '</div>' +
+            '<div class="inline-add">' +
+              '<input id="feedUrl" class="field-input" type="url" placeholder="https://example.com/feed" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();if(addFeed())renderWizard();}" />' +
+              '<button type="button" class="btn" onclick="if(addFeed())renderWizard()">Add</button>' +
+            '</div>' : '';
+
         body.innerHTML =
           '<h2 id="wizardQuestion" class="wizard-question">Where should we look?</h2>' +
           '<div class="pill-cloud">' + sourcePills + '</div>' +
           localBlock +
-          domainBlock;
+          domainBlock +
+          feedBlock;
       } else {
         const enabledCount = WIZARD_SOURCES.filter(
           s => cfg.sources[s.key]?.enabled && (s.key !== 'exaBuyers' || state.overview?.exaConfigured)
@@ -3413,6 +3656,7 @@ export function renderDashboardHtml(): string {
           '</details>';
       }
 
+      restoreInputs();
       const backBtn = step > 0
         ? '<button type="button" class="btn btn-ghost" onclick="goWizardStep(' + (step - 1) + ')">Back</button>'
         : '<span></span>';
@@ -3426,7 +3670,24 @@ export function renderDashboardHtml(): string {
       footer.innerHTML = backBtn + '<div class="wizard-footer-right">' + rightBtns + '</div>';
     }
 
+    let savingProfile = false;
     async function saveWizard(runAfter) {
+      if (savingProfile) return;
+      savingProfile = true;
+      const errorBox = document.getElementById('profileError');
+      errorBox.textContent = '';
+      try {
+        await persistProfile(runAfter);
+      } catch (error) {
+        if (document.getElementById('configModal').classList.contains('open')) {
+          errorBox.textContent = error.message;
+        } else reportError(error);
+      } finally {
+        savingProfile = false;
+      }
+    }
+
+    async function persistProfile(runAfter) {
       const cfg = state.draftConfig;
       cfg.profile.name = (cfg.profile.name || '').trim() || 'Developer';
       await api('/api/config', { method: 'PUT', body: JSON.stringify(cfg) });
@@ -3459,8 +3720,15 @@ export function renderDashboardHtml(): string {
     let searchTimer;
     document.getElementById('searchInput').addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(loadLeads, 200);
+      listRequest++;
+      searchTimer = setTimeout(() => loadLeads(0), 220);
     });
+    for (const filter of [tierFilter, sourceFilter, leadSort]) {
+      filter.addEventListener('change', () => {
+        clearTimeout(searchTimer);
+        loadLeads(0);
+      });
+    }
 
     let authMode = 'signup';
     function setAuthMode(mode) {
@@ -3469,6 +3737,7 @@ export function renderDashboardHtml(): string {
       document.getElementById('authSubmitBtn').textContent = authMode === 'signup' ? 'Create free account' : 'Sign in';
       document.getElementById('authTabSignup').classList.toggle('active', authMode === 'signup');
       document.getElementById('authTabLogin').classList.toggle('active', authMode === 'login');
+      document.getElementById('authPasswordInput').autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
       document.getElementById('authNameWrap').classList.toggle('is-hidden', authMode !== 'signup');
       const msg = document.getElementById('authMsg');
       msg.className = 'auth-msg';
@@ -3511,8 +3780,6 @@ export function renderDashboardHtml(): string {
         if (!res.ok) throw new Error(data.error || 'Authentication failed');
 
         if (data.needsEmailConfirmation) {
-          msg.textContent = data.message || 'Check your email to confirm your account, then sign in.';
-          msg.className = 'auth-msg visible';
           setAuthMode('login');
           msg.textContent = data.message || 'Check your email to confirm your account, then sign in.';
           msg.className = 'auth-msg visible';
@@ -3520,7 +3787,8 @@ export function renderDashboardHtml(): string {
         }
 
         closeAuthModal();
-        state.selectedId = null;
+        document.getElementById('authForm').reset();
+        resetWorkspaceView();
         await loadOverview();
         await loadLeads();
         showBanner('Signed in as ' + (data.user?.email || email) + '.');
@@ -3535,10 +3803,26 @@ export function renderDashboardHtml(): string {
       }
     });
 
+    function resetWorkspaceView() {
+      listRequest++;
+      state.selectedId = null;
+      state.activeTab = 'inbox';
+      state.drafts.clear();
+      state.leads = [];
+      resetFilters();
+      document.getElementById('inspector').replaceChildren();
+      document.getElementById('leadList').replaceChildren();
+    }
+
     async function logoutAccount() {
       closeMenus();
-      await fetch('/api/auth/logout', { method: 'POST' });
-      state.selectedId = null;
+      if (liveScan.running) {
+        showBanner('Stop the active scan before signing out.');
+        return;
+      }
+      if (state.drafts.size && !confirm('Discard unsaved edits and sign out?')) return;
+      await api('/api/auth/logout', { method: 'POST' });
+      resetWorkspaceView();
       await loadOverview();
       await loadLeads();
       showBanner('Signed out.');
@@ -3552,7 +3836,7 @@ export function renderDashboardHtml(): string {
       const refreshToken = params.get('refresh_token') || undefined;
       if (!accessToken) return;
       try {
-        await fetch('/api/auth/session', {
+        await api('/api/auth/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accessToken, refreshToken })
@@ -3571,7 +3855,11 @@ export function renderDashboardHtml(): string {
       if (state.overview?.demoMode && (authIntent === 'login' || authIntent === 'signup')) {
         openAuthModal(authIntent);
       }
-    })();
+    })().catch(error => {
+      reportError(error);
+      document.getElementById('inspector').innerHTML =
+        '<div class="empty-canvas"><button class="btn btn-primary" onclick="location.reload()">Retry</button></div>';
+    });
   </script>
 </body>
 </html>`;

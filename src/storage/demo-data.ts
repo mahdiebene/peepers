@@ -1,5 +1,5 @@
 import type { CustomerLead } from '../types.js';
-import { computeLeadStats, type LeadQueryFilters, type LeadStats, type ScanRunRecord } from './types.js';
+import { matchesLeadSearch, computeLeadStats, type LeadQueryFilters, type LeadStats, type ScanRunRecord } from './types.js';
 
 const DEMO_NOW = '2026-12-16T09:00:00.000Z';
 
@@ -216,7 +216,9 @@ export const DEMO_SCAN_RUNS: ScanRunRecord[] = [
 ];
 
 export function queryDemoLeads(filters: LeadQueryFilters = {}): CustomerLead[] {
-  return DEMO_LEADS.filter((lead) => {
+  const term = filters.search?.trim().toLowerCase();
+  const results = DEMO_LEADS.filter((lead) => {
+    if (filters.statuses?.length && !filters.statuses.includes(lead.status)) return false;
     if (filters.status && filters.status !== 'all' && lead.status !== filters.status) return false;
     if (filters.tier && filters.tier !== 'all' && lead.tier !== filters.tier) return false;
     if (filters.customerType && filters.customerType !== 'all' && lead.customerType !== filters.customerType) {
@@ -226,21 +228,13 @@ export function queryDemoLeads(filters: LeadQueryFilters = {}): CustomerLead[] {
     if (typeof filters.minScore === 'number' && !Number.isNaN(filters.minScore) && lead.score < filters.minScore) {
       return false;
     }
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim().toLowerCase();
-      const hay = [
-        lead.title,
-        lead.summary,
-        lead.description,
-        lead.location ?? '',
-        ...lead.painPoints
-      ]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  }).slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 200));
+    return !term || matchesLeadSearch(lead, term);
+  });
+  results.sort((a, b) =>
+    (filters.sort === 'newest' ? 0 : b.score - a.score) ||
+    b.discoveredAt.localeCompare(a.discoveredAt) || a.id.localeCompare(b.id)
+  );
+  return results.slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 200));
 }
 
 export function getDemoStats(): LeadStats {

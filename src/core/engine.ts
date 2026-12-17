@@ -202,13 +202,15 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
       .slice(0, config.ai.maxLeadsPerRun);
     logger(`[ai] Enriching top ${toEnrich.length} new customer lead(s) via ${config.ai.provider}...`);
     for (const lead of toEnrich) {
+      if (options.signal?.aborted) break;
       try {
         const enriched = await enrichLeadWithAi(lead, config.profile, config.ai);
-        await db.upsertLead(enriched);
+        if (options.signal?.aborted) break;
+        const { lead: saved } = await db.upsertLead(enriched, lead.pitchDraft);
         const idx = brandNewLeads.findIndex((l) => l.id === enriched.id);
-        if (idx !== -1) brandNewLeads[idx] = enriched;
+        if (idx !== -1) brandNewLeads[idx] = saved;
         const allIdx = allSavedLeads.findIndex((l) => l.id === enriched.id);
-        if (allIdx !== -1) allSavedLeads[allIdx] = enriched;
+        if (allIdx !== -1) allSavedLeads[allIdx] = saved;
       } catch (err) {
         logger(`[ai] Enrichment skipped for "${lead.title}": ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -216,7 +218,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
   }
 
   const notifiedCount =
-    options.notify !== false
+    !options.signal?.aborted && options.notify !== false
       ? await dispatchNotifications(brandNewLeads, config, logger)
       : 0;
 

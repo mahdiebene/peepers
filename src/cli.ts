@@ -242,7 +242,7 @@ program
       const leads = db.listLeads({
         status: opts.status as LeadStatus | 'all',
         minScore: opts.minScore ? Number(opts.minScore) : undefined,
-        limit: 5000
+        limit: Number.MAX_SAFE_INTEGER
       });
       const fmt = String(opts.format).toLowerCase();
       const content =

@@ -11,6 +11,7 @@ import type {
 } from '../types.js';
 import {
   computeLeadStats,
+  matchesLeadSearch,
   type LeadQueryFilters,
   type LeadStats,
   type LeadStore,
@@ -174,7 +175,7 @@ export class SupabaseLeadStore implements LeadStore {
     return data ? rowToLead(data as LeadRow) : null;
   }
 
-  async upsertLead(lead: CustomerLead): Promise<{ lead: CustomerLead; isNew: boolean }> {
+  async upsertLead(lead: CustomerLead, originalPitch?: string): Promise<{ lead: CustomerLead; isNew: boolean }> {
     const now = new Date().toISOString();
     const { data: existingRow, error: lookupError } = await this.client
       .from('leads')
@@ -227,64 +228,57 @@ export class SupabaseLeadStore implements LeadStore {
     }
 
     const existing = rowToLead(existingRow as LeadRow);
-    const merged: CustomerLead = {
-      ...lead,
-      id: existing.id,
-      status: existing.status,
-      notes: existing.notes,
-      pitchDraft: existing.aiEnhanced && !lead.aiEnhanced ? existing.pitchDraft : lead.pitchDraft,
-      aiEnhanced: existing.aiEnhanced || lead.aiEnhanced,
-      aiReason: lead.aiReason ?? existing.aiReason,
-      discoveredAt: existing.discoveredAt,
-      updatedAt: now
-    };
-
-    const { error: updateError } = await this.client
+    const applyPitch = lead.aiEnhanced && originalPitch === existing.pitchDraft;
+    const query = this.client
       .from('leads')
       .update({
-        source_name: merged.sourceName,
-        title: merged.title,
-        summary: merged.summary,
-        description: merged.description,
-        url: merged.url,
-        score: Math.max(0, Math.min(100, Math.round(merged.score))),
-        tier: merged.tier,
-        budget_text: merged.budgetText ?? null,
-        location: merged.location ?? null,
-        category: merged.category ?? null,
-        matched_skills: merged.matchedSkills,
-        pain_points: merged.painPoints,
-        buyer_signals: merged.buyerSignals,
-        contacts: merged.contacts,
-        audit: merged.audit ?? null,
-        pitch_draft: merged.pitchDraft,
-        ai_enhanced: merged.aiEnhanced,
-        ai_reason: merged.aiReason ?? null,
+        source_name: lead.sourceName,
+        title: lead.title,
+        summary: lead.summary,
+        description: lead.description,
+        url: lead.url,
+        score: Math.max(0, Math.min(100, Math.round(lead.score))),
+        tier: lead.tier,
+        budget_text: lead.budgetText ?? null,
+        location: lead.location ?? null,
+        category: lead.category ?? null,
+        matched_skills: lead.matchedSkills,
+        pain_points: lead.painPoints,
+        buyer_signals: lead.buyerSignals,
+        contacts: lead.contacts,
+        audit: lead.audit ?? null,
+        ...(applyPitch ? {
+          pitch_draft: lead.pitchDraft,
+          ai_enhanced: true,
+          ai_reason: lead.aiReason ?? null
+        } : {}),
         updated_at: now
       })
       .eq('user_id', this.userId)
-      .eq('id', merged.id);
+      .eq('id', existing.id);
 
+    // A CRM edit can land while an AI provider is preparing a suggestion.
+    if (applyPitch) query.eq('pitch_draft', originalPitch);
+    const { data, error: updateError } = await query.select('*').maybeSingle();
     if (updateError) {
       throw new Error(`Failed to update lead: ${updateError.message}`);
     }
-    return { lead: merged, isNew: false };
+    const saved = data ? rowToLead(data as LeadRow) : await this.getLead(existing.id);
+    if (!saved) throw new Error('Lead was removed during the scan.');
+    return { lead: saved, isNew: false };
   }
 
   async updateLeadCrm(
     id: string,
     patch: { status?: LeadStatus; notes?: string; pitchDraft?: string }
   ): Promise<CustomerLead | null> {
-    const existing = await this.getLead(id);
-    if (!existing) return null;
-
     const updatedAt = new Date().toISOString();
     const { data, error } = await this.client
       .from('leads')
       .update({
-        status: patch.status ?? existing.status,
-        notes: patch.notes ?? existing.notes,
-        pitch_draft: patch.pitchDraft ?? existing.pitchDraft,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+        ...(patch.pitchDraft !== undefined ? { pitch_draft: patch.pitchDraft } : {}),
         updated_at: updatedAt
       })
       .eq('user_id', this.userId)
@@ -333,13 +327,15 @@ export class SupabaseLeadStore implements LeadStore {
         .delete()
         .eq('user_id', this.userId)
         .gte('discovered_at', lastRun.startedAt)
+        .lte('discovered_at', lastRun.finishedAt)
         .select('id');
       if (error) throw new Error(`Failed to clear last scan leads: ${error.message}`);
-      await this.client
+      const { error: historyError } = await this.client
         .from('scan_runs')
         .delete()
         .eq('user_id', this.userId)
         .eq('run_id', lastRun.runId);
+      if (historyError) throw new Error('Prospects cleared, but scan history could not be updated.');
       return data?.length ?? 0;
     }
 
@@ -349,73 +345,75 @@ export class SupabaseLeadStore implements LeadStore {
       .eq('user_id', this.userId)
       .select('id');
     if (error) throw new Error(`Failed to clear leads: ${error.message}`);
-    await this.client.from('scan_runs').delete().eq('user_id', this.userId);
+    const { error: historyError } = await this.client.from('scan_runs').delete().eq('user_id', this.userId);
+    if (historyError) throw new Error('Prospects cleared, but scan history could not be updated.');
     return data?.length ?? 0;
   }
 
   async listLeads(filters: LeadQueryFilters = {}): Promise<CustomerLead[]> {
-    let query = this.client
-      .from('leads')
-      .select('*')
-      .eq('user_id', this.userId)
-      .order('score', { ascending: false })
-      .order('discovered_at', { ascending: false });
-
-    if (filters.status && filters.status !== 'all') {
-      query = query.eq('status', filters.status);
-    }
-    if (filters.tier && filters.tier !== 'all') {
-      query = query.eq('tier', filters.tier);
-    }
-    if (filters.customerType && filters.customerType !== 'all') {
-      query = query.eq('customer_type', filters.customerType);
-    }
-    if (filters.sourceId && filters.sourceId !== 'all') {
-      query = query.eq('source_id', filters.sourceId);
-    }
-    if (typeof filters.minScore === 'number' && !Number.isNaN(filters.minScore)) {
-      query = query.gte('score', filters.minScore);
-    }
-
-    const hasSearch = Boolean(filters.search && filters.search.trim());
+    const term = filters.search?.trim().toLowerCase();
     const limit = filters.limit ?? 200;
     const offset = filters.offset ?? 0;
+    const results: CustomerLead[] = [];
+    let start = term ? 0 : offset;
+    let skipped = 0;
 
-    if (!hasSearch) {
-      query = query.range(offset, offset + limit - 1);
-    } else {
-      query = query.limit(1000);
+    while (results.length < limit) {
+      const size = term ? 500 : Math.min(500, limit - results.length);
+      let query = this.client.from('leads').select('*').eq('user_id', this.userId);
+      if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
+      if (filters.statuses?.length) query = query.in('status', filters.statuses);
+      if (filters.tier && filters.tier !== 'all') query = query.eq('tier', filters.tier);
+      if (filters.customerType && filters.customerType !== 'all') {
+        query = query.eq('customer_type', filters.customerType);
+      }
+      if (filters.sourceId && filters.sourceId !== 'all') query = query.eq('source_id', filters.sourceId);
+      if (filters.minScore !== undefined && Number.isFinite(filters.minScore)) {
+        query = query.gte('score', filters.minScore);
+      }
+      if (filters.sort !== 'newest') query = query.order('score', { ascending: false });
+      const { data, error } = await query
+        .order('discovered_at', { ascending: false })
+        .order('id')
+        .range(start, start + size - 1);
+      if (error) throw new Error(`Failed to list leads: ${error.message}`);
+      for (const row of data as LeadRow[]) {
+        const lead = rowToLead(row);
+        if (term && !matchesLeadSearch(lead, term)) continue;
+        if (term && skipped < offset) {
+          skipped++;
+          continue;
+        }
+        results.push(lead);
+        if (results.length === limit) break;
+      }
+      if (data.length < size) break;
+      start += data.length;
     }
-
-    const { data, error } = await query;
-    if (error) {
-      throw new Error(`Failed to list leads: ${error.message}`);
-    }
-
-    let leads = ((data ?? []) as LeadRow[]).map(rowToLead);
-    if (hasSearch) {
-      const needle = filters.search!.trim().toLowerCase();
-      leads = leads
-        .filter((lead) => {
-          const hay = [
-            lead.title,
-            lead.summary,
-            lead.description,
-            lead.location ?? '',
-            ...lead.painPoints
-          ]
-            .join(' ')
-            .toLowerCase();
-          return hay.includes(needle);
-        })
-        .slice(offset, offset + limit);
-    }
-    return leads;
+    return results;
   }
 
   async getStats(): Promise<LeadStats> {
-    const leads = await this.listLeads({ limit: 2000 });
-    return computeLeadStats(leads);
+    const rows = [];
+    const size = 500;
+    while (true) {
+      const { data, error } = await this.client
+        .from('leads')
+        .select('tier,status,customer_type,source_id')
+        .eq('user_id', this.userId)
+        .order('id')
+        .range(rows.length, rows.length + size - 1);
+      if (error) throw new Error(`Failed to load statistics: ${error.message}`);
+      for (const row of data) {
+        rows.push({
+          tier: row.tier as LeadTier,
+          status: row.status as LeadStatus,
+          sourceId: row.source_id as string,
+          customerType: row.customer_type as CustomerType
+        });
+      }
+      if (data.length < size) return computeLeadStats(rows);
+    }
   }
 
   async recordScanRun(summary: ScanRunSummary): Promise<void> {

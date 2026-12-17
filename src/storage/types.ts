@@ -2,6 +2,8 @@ import type { CustomerLead, CustomerType, LeadStatus, LeadTier, ScanRunSummary }
 
 export interface LeadQueryFilters {
   status?: LeadStatus | 'all';
+  statuses?: LeadStatus[];
+  sort?: 'score' | 'newest';
   tier?: LeadTier | 'all';
   customerType?: CustomerType | 'all';
   sourceId?: string;
@@ -36,7 +38,8 @@ export interface ScanRunRecord {
 export interface LeadStore {
   getLead(id: string): Promise<CustomerLead | null> | CustomerLead | null;
   upsertLead(
-    lead: CustomerLead
+    lead: CustomerLead,
+    originalPitch?: string
   ): Promise<{ lead: CustomerLead; isNew: boolean }> | { lead: CustomerLead; isNew: boolean };
   updateLeadCrm(
     id: string,
@@ -50,7 +53,18 @@ export interface LeadStore {
   listScanRuns(limit?: number): Promise<ScanRunRecord[]> | ScanRunRecord[];
 }
 
-export function computeLeadStats(leads: CustomerLead[]): LeadStats {
+export function matchesLeadSearch(lead: CustomerLead, term: string): boolean {
+  const fields = [
+    lead.title, lead.summary, lead.description, lead.location, lead.notes,
+    lead.contacts.email, lead.contacts.phone, lead.contacts.website, lead.url,
+    ...lead.matchedSkills, ...lead.painPoints
+  ];
+  return fields.some((field) => field?.toLowerCase().includes(term));
+}
+
+type StatFields = Pick<CustomerLead, 'tier' | 'status' | 'customerType' | 'sourceId'>;
+
+export function computeLeadStats(leads: StatFields[]): LeadStats {
   const byStatus: Record<LeadStatus, number> = {
     new: 0,
     saved: 0,

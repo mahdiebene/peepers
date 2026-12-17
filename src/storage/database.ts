@@ -184,7 +184,7 @@ export class PeepersDatabase implements LeadStore {
     return rows[0] ? rowToLead(rows[0]) : null;
   }
 
-  upsertLead(lead: CustomerLead): { lead: CustomerLead; isNew: boolean } {
+  upsertLead(lead: CustomerLead, originalPitch?: string): { lead: CustomerLead; isNew: boolean } {
     const existing = this.getLeadByFingerprint(lead.fingerprint);
     const now = new Date().toISOString();
 
@@ -231,15 +231,16 @@ export class PeepersDatabase implements LeadStore {
       return { lead, isNew: true };
     }
 
-    // Preserve user's CRM status, notes, and earlier AI enhancement if newer run is plain
+    // Only replace the draft if it still matches what the AI started with.
+    const applyPitch = lead.aiEnhanced && originalPitch === existing.pitchDraft;
     const merged: CustomerLead = {
       ...lead,
       id: existing.id,
       status: existing.status,
       notes: existing.notes,
-      pitchDraft: existing.aiEnhanced && !lead.aiEnhanced ? existing.pitchDraft : lead.pitchDraft,
-      aiEnhanced: existing.aiEnhanced || lead.aiEnhanced,
-      aiReason: lead.aiReason ?? existing.aiReason,
+      pitchDraft: applyPitch ? lead.pitchDraft : existing.pitchDraft,
+      aiEnhanced: existing.aiEnhanced || applyPitch,
+      aiReason: applyPitch ? lead.aiReason : existing.aiReason,
       discoveredAt: existing.discoveredAt,
       updatedAt: now
     };
@@ -323,10 +324,10 @@ export class PeepersDatabase implements LeadStore {
         return 0;
       }
       const count = Number(
-        this.queryAll('SELECT COUNT(*) as c FROM leads WHERE discovered_at >= ?', [lastRun.startedAt])[0]
+        this.queryAll('SELECT COUNT(*) as c FROM leads WHERE discovered_at BETWEEN ? AND ?', [lastRun.startedAt, lastRun.finishedAt])[0]
           ?.c ?? 0
       );
-      this.db.run('DELETE FROM leads WHERE discovered_at >= ?', [lastRun.startedAt]);
+      this.db.run('DELETE FROM leads WHERE discovered_at BETWEEN ? AND ?', [lastRun.startedAt, lastRun.finishedAt]);
       this.db.run('DELETE FROM scan_runs WHERE run_id = ?', [lastRun.runId]);
       this.save();
       return count;
@@ -347,6 +348,10 @@ export class PeepersDatabase implements LeadStore {
       clauses.push('status = ?');
       params.push(filters.status);
     }
+    if (filters.statuses?.length) {
+      clauses.push('status IN (' + filters.statuses.map(() => '?').join(', ') + ')');
+      params.push(...filters.statuses);
+    }
     if (filters.tier && filters.tier !== 'all') {
       clauses.push('tier = ?');
       params.push(filters.tier);
@@ -364,25 +369,34 @@ export class PeepersDatabase implements LeadStore {
       params.push(filters.minScore);
     }
     if (filters.search && filters.search.trim()) {
-      const like = `%${filters.search.trim().toLowerCase()}%`;
-      clauses.push(
-        '(LOWER(title) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(description) LIKE ? OR LOWER(pain_points_json) LIKE ? OR LOWER(location) LIKE ?)'
-      );
-      params.push(like, like, like, like, like);
+      const term = filters.search.trim().toLowerCase();
+      const fields = [
+        'title', 'summary', 'description', 'location', 'notes', 'url',
+        'contacts_json', 'matched_skills_json', 'pain_points_json'
+      ];
+      clauses.push('(' + fields.map((field) => 'instr(lower(' + field + '), ?) > 0').join(' OR ') + ')');
+      params.push(...fields.map(() => term));
     }
 
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const limit = filters.limit ?? 200;
     const offset = filters.offset ?? 0;
 
-    const sql = `SELECT * FROM leads ${where} ORDER BY score DESC, discovered_at DESC LIMIT ? OFFSET ?`;
+    const order = filters.sort === 'newest' ? 'discovered_at DESC' : 'score DESC, discovered_at DESC';
+    const sql = `SELECT * FROM leads ${where} ORDER BY ${order}, id LIMIT ? OFFSET ?`;
     params.push(limit, offset);
 
     return this.queryAll(sql, params).map(rowToLead);
   }
 
   getStats(): LeadStats {
-    return computeLeadStats(this.listLeads({ limit: 5000 }));
+    const rows = this.queryAll('SELECT tier, status, customer_type, source_id FROM leads');
+    return computeLeadStats(rows.map((row) => ({
+      tier: row.tier as LeadTier,
+      status: row.status as LeadStatus,
+      customerType: row.customer_type as CustomerType,
+      sourceId: String(row.source_id)
+    })));
   }
 
   recordScanRun(summary: ScanRunSummary): void {
