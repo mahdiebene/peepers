@@ -22,6 +22,7 @@ export interface SafeFetchResult {
   headers: Headers;
   text: string;
   durationMs: number;
+  truncated?: boolean;
 }
 
 export function normalizeUrl(raw: string): string | null {
@@ -160,6 +161,7 @@ export async function safeFetchText(
     throw new Error(`Unsupported protocol: ${parsed.protocol}`);
   }
 
+  options.signal?.throwIfAborted();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const onExternalAbort = () => controller.abort();
@@ -214,6 +216,13 @@ export async function safeFetchText(
       throw new Error('No HTTP response received');
     }
 
+    // Error bodies are never website evidence. Do not download a large denial page.
+    if (options.blockPrivateIps && !response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return { ok: false, status: response.status, url: response.url || currentUrl, headers: response.headers,
+        text: '', durationMs: Date.now() - startedAt };
+    }
+    let truncated = false;
     const reader = response.body?.getReader();
     let text = '';
     if (reader) {
@@ -225,6 +234,7 @@ export async function safeFetchText(
         totalBytes += value.byteLength;
         text += decoder.decode(value, { stream: true });
         if (totalBytes >= maxBytes) {
+          truncated = true;
           await reader.cancel().catch(() => undefined);
           break;
         }
@@ -236,6 +246,7 @@ export async function safeFetchText(
 
     return {
       ok: response.ok,
+      truncated,
       status: response.status,
       url: response.url || currentUrl,
       headers: response.headers,

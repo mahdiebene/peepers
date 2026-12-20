@@ -1,3 +1,4 @@
+import { isVerifiedPage } from './evidence.js';
 import type {
   AuditCategory,
   DeveloperProfileConfig,
@@ -245,6 +246,11 @@ export function qualifyCandidate(
   candidate: RawCandidate,
   profile: DeveloperProfileConfig
 ): QualificationResult {
+  if (candidate.audit && !isVerifiedPage(candidate.audit)) {
+    const reason = candidate.audit.error ?? 'Page could not be verified. No website score.';
+    return { accepted: false, rejectionReason: reason, summary: reason, score: 0, tier: 'cold',
+      matchedSkills: [], painPoints: [], buyerSignals: [], pitchDraft: '' };
+  }
   const rejectionReason = detectNonCustomerReason(candidate, profile.excludeKeywords);
   if (rejectionReason) {
     return {
@@ -280,53 +286,42 @@ export function qualifyCandidate(
     if (candidate.noWebsite) {
       painPoints.push('No website listed on OpenStreetMap / public directory');
       buyerSignals.push('Business listing has no website link');
-      hitCategories.push('no-website');
-      score += targetCategories.has('no-website') ? 58 : 30;
+      if (targetCategories.has('no-website')) hitCategories.push('no-website');
+      score = 45;
     }
 
     if (candidate.audit) {
+      // Avoid counting a cluster of missing tags or optional widgets as
+      // independent proof of demand. Only the strongest signal per area counts.
+      const weights = new Map<AuditCategory, number>();
       for (const issue of candidate.audit.issues) {
-        const isTargeted = targetCategories.has(issue.category);
-        const weight =
-          issue.severity === 'high'
-            ? isTargeted
-              ? 22
-              : 10
-            : issue.severity === 'medium'
-              ? isTargeted
-                ? 14
-                : 6
-              : isTargeted
-                ? 8
-                : 3;
-
-        score += weight;
+        if (!targetCategories.has(issue.category)) continue;
+        if (['legacy_builder','no_live_chat','no_analytics','missing_open_graph','missing_schema',
+          'outdated_copyright','missing_security_headers','slow_ttfb'].includes(issue.code)) continue;
+        const weight = issue.severity === 'high' ? 36 : issue.severity === 'medium' ? 20 : 6;
+        weights.set(issue.category, Math.max(weight, weights.get(issue.category) ?? 0));
         painPoints.push(issue.label);
-        if (isTargeted) {
-          hitCategories.push(issue.category);
-        }
       }
-
-      if (candidate.audit.issues.length > 0) {
-        buyerSignals.push(
-          `${candidate.audit.issues.length} actionable website/conversion issue${candidate.audit.issues.length === 1 ? '' : 's'} detected`
-        );
+      if (weights.size) {
+        hitCategories.push(...weights.keys());
+        score = 12 + Array.from(weights.values()).reduce((sum, v) => sum + v, 0);
+        buyerSignals.push('Checked the public page for issues relevant to your profile');
       }
     }
 
     // Contactability boost — real businesses you can actually reach are higher-value leads
     const contacts = { ...candidate.audit?.contacts, ...candidate.contacts };
     if (contacts.email) {
-      score += 14;
+      score += 6;
       buyerSignals.push('Direct public business email available');
     }
     if (contacts.phone) {
-      score += 8;
+      score += 4;
       buyerSignals.push('Business phone number available');
     }
     if (contacts.contactPage || (contacts.socialLinks && contacts.socialLinks.length > 0)) {
-      score += 5;
-      buyerSignals.push('Active contact/social channel found');
+      score += 2;
+      buyerSignals.push('Public contact/social channel found');
     }
 
     if (painPoints.length === 0) {
@@ -357,6 +352,7 @@ export function qualifyCandidate(
       };
     }
 
+    score = Math.min(score, candidate.noWebsite ? 57 : hitCategories.length < 2 ? 64 : 95);
     matchedSkills = mapCategoriesToSkills(hitCategories, profile);
   } else {
     // Community / Founder / Paid Bounty buyer signals

@@ -89,7 +89,7 @@ describe('Customer-Only Qualification Engine', () => {
     expect(extractBudget('Looking for free advice only')).toBeUndefined();
   });
 
-  it('qualifies real local SMBs with no website as high-intent leads for web devs', () => {
+  it('keeps directory listings without a URL as tentative prospects, never hot', () => {
     const candidate: RawCandidate = {
       sourceId: 'local-business',
       sourceName: 'Local Business Finder (OpenStreetMap)',
@@ -106,7 +106,8 @@ describe('Customer-Only Qualification Engine', () => {
 
     const result = qualifyCandidate(candidate, webDevProfile);
     expect(result.accepted).toBe(true);
-    expect(result.score).toBeGreaterThanOrEqual(75);
+    expect(result.score).toBeLessThan(60);
+    expect(result.pitchDraft).toContain('on the listing');
     expect(result.painPoints[0]).toMatch(/no website/i);
     expect(result.pitchDraft).toContain('Bright Smile Dental');
   });

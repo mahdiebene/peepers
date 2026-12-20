@@ -1,3 +1,4 @@
+import { addIndexedTitles } from './exa-buyers.js';
 import { geocodeLocation, nominatim, verifyPosition, type Area } from './geography.js';
 import type { ContactInfo, LeadSourceContext, LeadSourcePlugin, RawCandidate } from '../types.js';
 import { auditWebsite } from '../core/auditor.js';
@@ -420,11 +421,11 @@ export const localBusinessSource: LeadSourcePlugin = {
       const toAudit = candidates.filter((c) => Boolean(c.websiteUrl));
       if (toAudit.length > 0) {
         context.logger(`[local-business] Auditing ${toAudit.length} business website(s)...`);
-        await mapWithConcurrency(toAudit, 4, async (candidate) => {
+        await mapWithConcurrency(toAudit, 3, async (candidate) => {
           if (!candidate.websiteUrl) return;
           const audit = await auditWebsite(candidate.websiteUrl, {
             businessCategory: candidate.category,
-            timeoutMs: 8000,
+            timeoutMs: 12000,
             signal: context.signal
           });
           candidate.audit = audit;
@@ -432,7 +433,7 @@ export const localBusinessSource: LeadSourcePlugin = {
             ...candidate.contacts,
             email: candidate.contacts?.email ?? audit.contacts.email,
             phone: candidate.contacts?.phone ?? audit.contacts.phone,
-            website: audit.finalUrl || candidate.websiteUrl,
+            website: audit.reachable ? audit.finalUrl : candidate.websiteUrl,
             contactPage: audit.contacts.contactPage,
             location: candidate.contacts?.location ?? candidate.location,
             socialLinks: Array.from(
@@ -440,6 +441,11 @@ export const localBusinessSource: LeadSourcePlugin = {
             ).slice(0, 6)
           };
         });
+        const skipped = toAudit.filter(c => c.audit?.reachable === false);
+        if (skipped.length) {
+          context.logger('[local-business] ' + skipped.length + ' websites could not be verified and were left unscored.');
+          await addIndexedTitles(skipped, context);
+        }
       }
     }
 

@@ -1,3 +1,4 @@
+import { reviewEvidence, staleGeneratedPitch } from '../core/evidence.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
@@ -176,16 +177,17 @@ export class PeepersDatabase implements LeadStore {
 
   getLead(id: string): CustomerLead | null {
     const rows = this.queryAll('SELECT * FROM leads WHERE id = ? LIMIT 1', [id]);
-    return rows[0] ? rowToLead(rows[0]) : null;
+    return rows[0] ? reviewEvidence(rowToLead(rows[0])) : null;
   }
 
   getLeadByFingerprint(fingerprint: string): CustomerLead | null {
     const rows = this.queryAll('SELECT * FROM leads WHERE fingerprint = ? LIMIT 1', [fingerprint]);
-    return rows[0] ? rowToLead(rows[0]) : null;
+    return rows[0] ? reviewEvidence(rowToLead(rows[0])) : null;
   }
 
   upsertLead(lead: CustomerLead, originalPitch?: string): { lead: CustomerLead; isNew: boolean } {
-    const existing = this.getLeadByFingerprint(lead.fingerprint);
+    const record = this.queryAll('SELECT * FROM leads WHERE fingerprint = ? LIMIT 1', [lead.fingerprint])[0];
+    const existing = record ? rowToLead(record) : null;
     const now = new Date().toISOString();
 
     if (!existing) {
@@ -232,15 +234,16 @@ export class PeepersDatabase implements LeadStore {
     }
 
     // Only replace the draft if it still matches what the AI started with.
+    const replaceInvalidDraft = staleGeneratedPitch(existing.audit, existing.pitchDraft);
     const applyPitch = lead.aiEnhanced && originalPitch === existing.pitchDraft;
     const merged: CustomerLead = {
       ...lead,
       id: existing.id,
       status: existing.status,
       notes: existing.notes,
-      pitchDraft: applyPitch ? lead.pitchDraft : existing.pitchDraft,
-      aiEnhanced: existing.aiEnhanced || applyPitch,
-      aiReason: applyPitch ? lead.aiReason : existing.aiReason,
+      pitchDraft: applyPitch || replaceInvalidDraft ? lead.pitchDraft : existing.pitchDraft,
+      aiEnhanced: replaceInvalidDraft ? Boolean(lead.aiEnhanced) : existing.aiEnhanced || applyPitch,
+      aiReason: applyPitch || replaceInvalidDraft ? lead.aiReason : existing.aiReason,
       discoveredAt: existing.discoveredAt,
       updatedAt: now
     };
@@ -289,11 +292,11 @@ export class PeepersDatabase implements LeadStore {
 
     const status = patch.status ?? existing.status;
     const notes = patch.notes ?? existing.notes;
-    const pitchDraft = patch.pitchDraft ?? existing.pitchDraft;
+    const pitchDraft = patch.pitchDraft ?? null;
     const updatedAt = new Date().toISOString();
 
     this.db.run(
-      'UPDATE leads SET status = ?, notes = ?, pitch_draft = ?, updated_at = ? WHERE id = ?',
+      'UPDATE leads SET status = ?, notes = ?, pitch_draft = coalesce(?,pitch_draft), updated_at = ? WHERE id = ?',
       [status, notes, pitchDraft, updatedAt, id]
     );
     this.save();
@@ -356,10 +359,6 @@ export class PeepersDatabase implements LeadStore {
       clauses.push("json_extract(contacts_json, '$.area.runId') = ?");
       params.push(filters.areaRun);
     }
-    if (filters.tier && filters.tier !== 'all') {
-      clauses.push('tier = ?');
-      params.push(filters.tier);
-    }
     if (filters.customerType && filters.customerType !== 'all') {
       clauses.push('customer_type = ?');
       params.push(filters.customerType);
@@ -367,10 +366,6 @@ export class PeepersDatabase implements LeadStore {
     if (filters.sourceId && filters.sourceId !== 'all') {
       clauses.push('source_id = ?');
       params.push(filters.sourceId);
-    }
-    if (typeof filters.minScore === 'number' && !Number.isNaN(filters.minScore)) {
-      clauses.push('score >= ?');
-      params.push(filters.minScore);
     }
     if (filters.search && filters.search.trim()) {
       const term = filters.search.trim().toLowerCase();
@@ -386,21 +381,17 @@ export class PeepersDatabase implements LeadStore {
     const limit = filters.limit ?? 200;
     const offset = filters.offset ?? 0;
 
-    const order = filters.sort === 'newest' ? 'discovered_at DESC' : 'score DESC, discovered_at DESC';
-    const sql = `SELECT * FROM leads ${where} ORDER BY ${order}, id LIMIT ? OFFSET ?`;
-    params.push(limit, offset);
-
-    return this.queryAll(sql, params).map(rowToLead);
+    // SQLite is an in-process store. Apply the effective score before paging.
+    const ranked = this.queryAll('SELECT * FROM leads ' + where + ' ORDER BY discovered_at DESC, id', params)
+      .map(row => reviewEvidence(rowToLead(row)))
+      .filter(lead => (!filters.tier || filters.tier === 'all' || filters.tier === lead.tier) &&
+        (filters.minScore === undefined || lead.score >= filters.minScore));
+    if (filters.sort !== 'newest') ranked.sort((a,b) => b.score - a.score);
+    return ranked.slice(offset, offset + limit);
   }
 
   getStats(): LeadStats {
-    const rows = this.queryAll('SELECT tier, status, customer_type, source_id FROM leads');
-    return computeLeadStats(rows.map((row) => ({
-      tier: row.tier as LeadTier,
-      status: row.status as LeadStatus,
-      customerType: row.customer_type as CustomerType,
-      sourceId: String(row.source_id)
-    })));
+    return computeLeadStats(this.listLeads({ limit: Number.MAX_SAFE_INTEGER, sort: 'newest' }));
   }
 
   recordScanRun(summary: ScanRunSummary): void {

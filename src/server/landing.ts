@@ -732,7 +732,7 @@ export function renderLandingHtml(): string {
         const q = data.qualification || {};
         const audit = data.audit || {};
         if (!audit.reachable) {
-          throw new Error('Could not reach this website. Check the address and try again.');
+          throw new Error(audit.error || 'This page could not be verified. No website score.');
         }
         const issues = (audit.issues || []).slice(0, 4);
         const chips = issues.length

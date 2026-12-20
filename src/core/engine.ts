@@ -17,6 +17,7 @@ import { createDefaultSourceRegistry, type SourceRegistry } from '../sources/reg
 import type { LeadStore } from '../storage/types.js';
 
 export interface RunScanOptions {
+  reserveExa?: () => Promise<boolean>;
   config: PeepersConfig;
   db: LeadStore;
   registry?: SourceRegistry;
@@ -108,7 +109,7 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
     };
 
     try {
-      const candidates = await plugin.collect({ config, logger: sourceLogger, signal: options.signal });
+      const candidates = await plugin.collect({ config, logger: sourceLogger, signal: options.signal, reserveExa: options.reserveExa });
       metrics.fetched = candidates.length;
       totalFetched += candidates.length;
 
@@ -123,6 +124,8 @@ export async function runCustomerScan(options: RunScanOptions): Promise<ScanRunS
             type: 'lead_rejected',
             sourceId: plugin.id,
             title: candidate.title,
+            reviewUrl: candidate.audit?.reachable === false ? candidate.websiteUrl : undefined,
+            indexedTitle: candidate.indexedTitle,
             reason: qualification.rejectionReason ?? 'Filtered out'
           });
           continue;
@@ -250,7 +253,7 @@ export async function auditSingleWebsiteAsLead(
   rawUrl: string,
   config: PeepersConfig,
   db?: LeadStore,
-  options?: { businessCategory?: string; saveToDb?: boolean }
+  options?: { businessCategory?: string; saveToDb?: boolean; recheck?: CustomerLead }
 ): Promise<{
   audit: Awaited<ReturnType<typeof auditWebsite>>;
   qualification: ReturnType<typeof qualifyCandidate>;
@@ -258,7 +261,7 @@ export async function auditSingleWebsiteAsLead(
 }> {
   const audit = await auditWebsite(rawUrl, {
     businessCategory: options?.businessCategory,
-    timeoutMs: 9000
+    timeoutMs: 12000
   });
 
   const hostname = (() => {
@@ -283,7 +286,7 @@ export async function auditSingleWebsiteAsLead(
     description:
       audit.issues.length > 0
         ? audit.issues.map((i) => `${i.label}: ${i.detail}`).join(' ')
-        : 'Website audited cleanly with no major homepage issues.',
+        : audit.error ?? 'No major homepage issues detected.',
     url: audit.finalUrl,
     websiteUrl: audit.finalUrl,
     category: options?.businessCategory,
@@ -293,11 +296,21 @@ export async function auditSingleWebsiteAsLead(
     tags: ['quick-audit', ...audit.techStack]
   };
 
+  const original = options?.recheck;
+  if (original) {
+    candidate.sourceId = original.sourceId;
+    candidate.sourceName = original.sourceName;
+    candidate.customerType = original.customerType;
+    candidate.title = original.title;
+    candidate.location = original.location;
+    candidate.url = original.url;
+    candidate.contacts = original.contacts;
+  }
   const qualification = qualifyCandidate(candidate, config.profile);
 
   let lead: CustomerLead | undefined;
   if (qualification.accepted) {
-    const fingerprint = buildCandidateFingerprint(candidate);
+    const fingerprint = original?.fingerprint ?? buildCandidateFingerprint(candidate);
     const now = new Date().toISOString();
     lead = {
       id: fingerprint,

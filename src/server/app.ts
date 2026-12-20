@@ -120,6 +120,15 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
   );
   const authLimiter = new SlidingWindowLimiter(20, 10 * 60 * 1000);
   const exaQuota = new ExaQuotaTracker();
+  async function reserveLocalExa(ws: ResolvedWorkspace) {
+    if (!resolveExaApiKey(ws.config)) return false;
+    if (!ws.hostedMode && !process.env.EXA_DAILY_USER_LIMIT) return true;
+    const used = ws.supabaseStore ? await ws.supabaseStore.getExaUsageToday() : 0;
+    if (!exaQuota.inspect(ws.scanKey, used).allowed) return false;
+    exaQuota.consume(ws.scanKey, used);
+    if (ws.supabaseStore) await ws.supabaseStore.incrementExaUsageToday();
+    return true;
+  }
 
   const enforceRateLimit = (
     limiter: SlidingWindowLimiter,
@@ -751,6 +760,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             db: ws.store!,
             registry,
             onlySources,
+            reserveExa: () => reserveLocalExa(ws),
             notify: url.searchParams.get('notify') !== 'false',
             logger,
             signal: abortController.signal,
@@ -849,6 +859,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
             db: ws.store!,
             registry,
             onlySources,
+            reserveExa: () => reserveLocalExa(ws),
             notify: body.notify !== false,
             logger
           });
@@ -865,7 +876,17 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
           url?: string;
           businessCategory?: string;
           saveToDb?: boolean;
+          recheckId?: string;
         };
+        const recheck = typeof body.recheckId === 'string' ? await ws.store?.getLead(body.recheckId) : undefined;
+        if (body.recheckId !== undefined) {
+          if (!recheck?.audit?.url || !['smb-business', 'product-audit'].includes(recheck.customerType)) {
+            sendJson(res, 404, { error: 'Website record unavailable.' });
+            return;
+          }
+          body.url = recheck.audit.url;
+          body.businessCategory = recheck.category;
+        }
         if (!body.url || typeof body.url !== 'string') {
           sendJson(res, 400, { error: 'Missing "url" field' });
           return;
@@ -873,7 +894,7 @@ export function createDashboardServer(options: DashboardServerOptions): http.Ser
         const canSave = !ws.demoMode && Boolean(ws.store) && body.saveToDb !== false;
         const result = await auditSingleWebsiteAsLead(body.url, ws.config, canSave ? ws.store! : undefined, {
           businessCategory: body.businessCategory,
-          saveToDb: canSave
+          saveToDb: canSave, recheck: recheck ?? undefined
         });
         sendJson(res, 200, { ...result, demoMode: ws.demoMode });
         return;

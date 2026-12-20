@@ -1820,6 +1820,12 @@ export function renderDashboardHtml(): string {
     .row-title { font-size: 15px; line-height: 1.4; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .row-foot { margin-top: 5px; }
     .row-source { color: var(--ink-secondary); font-size: 13px; }
+    #newScanBody [hidden], #wizardBody [hidden], .dossier-section[hidden] { display: none !important; }
+    #newScanBody label, #wizardBody label { display: block; }
+    #scanTypes, #profileTypes { max-height: 31vh; overflow: auto; padding: 3px; }
+    #reviewList a { display: block; padding: 8px; text-decoration: underline; overflow-wrap: anywhere; }
+    #reviewList { max-height: 23vh; overflow: auto; }
+    #scanHelp { min-height: 2.8em; }
     .row-score, .score-seal { font-variant-numeric: tabular-nums; }
     .dossier-pane, .modal-sheet { scrollbar-width: thin; scrollbar-color: var(--fill-hover) transparent; }
     .dossier-inner { max-width: 820px; margin-inline: auto; }
@@ -1974,7 +1980,7 @@ export function renderDashboardHtml(): string {
             <a href="/api/export?format=json" download="peepers-customers.json" onclick="closeMenus()">JSON</a>
           </div>
         </details>
-        <button class="btn" type="button" onclick="openPlaceFinder()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></svg>Find local</button>
+        <button id="previewLocal" class="btn is-hidden" type="button" onclick="openPlaceFinder()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></svg>Find local</button>
         <button id="scanBtn" type="button" class="btn btn-primary is-hidden">New scan</button>
         <button id="authSignInBtn" type="button" class="btn btn-ghost is-hidden" onclick="openAuthModal('login')">Sign in</button>
         <button id="authSignUpBtn" type="button" class="btn btn-primary is-hidden" onclick="openAuthModal('signup')">Create account</button>
@@ -2212,6 +2218,10 @@ export function renderDashboardHtml(): string {
       </div>
 
       <div id="scanSourcesList" class="scan-sources"></div>
+      <details id="scanReview" class="advanced-toggle" hidden>
+        <summary id="reviewCount"></summary>
+        <div id="reviewList" class="scan-feed"></div>
+      </details>
       <div id="scanFeed" class="scan-feed"></div>
     </div>
   </div>
@@ -2265,8 +2275,7 @@ export function renderDashboardHtml(): string {
 
     const BUSINESS_CATEGORIES = ${JSON.stringify(BUSINESS_CATEGORIES)};
 
-    const QUICK_CITIES = ['New York, NY, US', 'London, England, GB', 'Toronto, Ontario, Canada',
-      'Austin, Texas, US', 'Sydney, NSW, Australia', 'Berlin, Germany'];
+
 
     const finder = document.getElementById('placeFinder');
     const placeForm = document.getElementById('placeForm');
@@ -2285,6 +2294,10 @@ export function renderDashboardHtml(): string {
     }
 
     function searchAsLocation() {
+      if (!state.overview.demoMode) {
+        openNewScanModal({ location: searchInput.value.trim() });
+        return;
+      }
       clearPlaceResults();
       placeInput.value = searchInput.value.trim();
       openPlaceFinder();
@@ -2387,16 +2400,6 @@ export function renderDashboardHtml(): string {
       resetFilters();
       switchTab('all');
     }
-
-    const WIZARD_SOURCES = [
-      { key: 'exaBuyers', label: 'Exa AI search' },
-      { key: 'localBusiness', label: 'Local businesses' },
-      { key: 'redditBuyers', label: 'Reddit' },
-      { key: 'hnBuyers', label: 'Hacker News' },
-      { key: 'githubBounties', label: 'GitHub bounties' },
-      { key: 'domainAudit', label: 'Specific domains' },
-      { key: 'rssSignals', label: 'RSS feeds' }
-    ];
 
     const CUSTOMER_TYPE_LABELS = {
       'smb-business': 'Local',
@@ -2514,6 +2517,7 @@ export function renderDashboardHtml(): string {
       document.getElementById('configBtn').classList.toggle('is-hidden', !configured || demo);
       document.getElementById('clearMenu').classList.toggle('is-hidden', !!state.areaRun || totalStored === 0 || demo);
       document.getElementById('exportMenu').classList.toggle('is-hidden', totalStored === 0);
+      document.getElementById('previewLocal').classList.toggle('is-hidden', !demo);
       document.getElementById('scanBtn').classList.toggle('is-hidden', !configured || (showingEmptyCanvas && !liveScan.running) || demo);
 
       document.getElementById('authSignInBtn').classList.toggle('is-hidden', !hosted || Boolean(user));
@@ -2526,7 +2530,7 @@ export function renderDashboardHtml(): string {
         document.getElementById('accountEmailText').textContent = user.email || '';
         const q = state.overview?.exaQuota;
         document.getElementById('accountQuotaText').textContent = q
-          ? ('Exa AI scans: ' + q.remainingToday + '/' + q.dailyLimit + ' left today')
+          ? ('Extended web searches: ' + q.remainingToday + '/' + q.dailyLimit + ' left today')
           : 'Free sources unlimited';
       }
     }
@@ -2713,7 +2717,7 @@ export function renderDashboardHtml(): string {
         const sourceLabel = shortLoc ? (sourceShort + ' · ' + shortLoc) : sourceShort;
 
         return '<div class="ledger-row' + active + '" role="button" tabindex="0" onclick="selectLead(\\'' + esc(lead.id) + '\\')" onkeydown="if(event.key===\\'Enter\\'||event.key===\\' \\'){event.preventDefault();selectLead(\\'' + esc(lead.id) + '\\');}">' +
-          '<div class="row-score tier-' + esc(lead.tier) + '">' + lead.score + '</div>' +
+          '<div class="row-score tier-' + esc(lead.tier) + '">' + (lead.audit?.reachable === false ? '&mdash;' : lead.score) + '</div>' +
           '<div class="row-body">' +
             '<h4 class="row-title">' + esc(lead.title) + '</h4>' +
             '<div class="row-foot">' +
@@ -2733,7 +2737,7 @@ export function renderDashboardHtml(): string {
       if (state.areaRun) {
         document.getElementById('inspector').innerHTML =
           '<div class="empty-canvas"><h1 class="empty-heading">No matching leads in this area</h1>' +
-          '<div class="empty-actions"><button class="btn" onclick="openPlaceFinder()">Find local businesses</button></div></div>';
+          '<div class="empty-actions"><button class="btn" onclick="openNewScanModal()">New scan</button></div></div>';
         return;
       }
       if (!configured && !hasActiveFilters()) {
@@ -2811,7 +2815,7 @@ export function renderDashboardHtml(): string {
       const draft = state.drafts.get(lead.id);
       const audit = lead.audit;
       let auditSection = '';
-      if (audit) {
+      if (audit?.reachable) {
         const secCount = [
           audit.securityHeaders?.hsts,
           audit.securityHeaders?.csp,
@@ -2906,8 +2910,8 @@ export function renderDashboardHtml(): string {
           '<button type="button" class="btn btn-sm list-back" onclick="closeDetail()">&larr; Back to prospects</button>' +
           '<div class="dossier-header">' +
             '<div class="score-seal tier-' + esc(lead.tier) + '">' +
-              '<div class="score-seal-num">' + lead.score + '</div>' +
-              '<div class="score-seal-tier">' + esc(lead.tier) + '</div>' +
+              '<div class="score-seal-num">' + (lead.audit?.reachable === false ? '&mdash;' : lead.score) + '</div>' +
+              '<div class="score-seal-tier">' + (audit?.reachable === false ? 'Unscored' : esc(lead.tier)) + '</div>' +
             '</div>' +
             '<div>' +
               '<h2 class="dossier-title">' + esc(lead.title) + '</h2>' +
@@ -2930,6 +2934,7 @@ export function renderDashboardHtml(): string {
             stageDropdownHtml +
           '</div>' +
 
+          (audit?.reachable === false ? '<div class="ai-note" role="status" id="auditNotice">' + esc(audit.error) + ' Check the site manually before contacting this business.</div>' : '') +
           (lead.aiReason ? '<div class="ai-note">' + esc(lead.aiReason) + '</div>' : '') +
 
           '<div class="dossier-section">' +
@@ -2978,12 +2983,37 @@ export function renderDashboardHtml(): string {
       }
 
       const pitch = document.getElementById('pitchInput');
+      if (audit?.reachable === false) {
+        pitch.closest('.dossier-section').hidden = true;
+        document.querySelector('#inspector .findings-list').closest('.dossier-section').hidden = true;
+        const button = document.getElementById('reachBtn');
+        const notice = document.getElementById('auditNotice');
+        button.textContent = 'Recheck site';
+        button.onclick = async () => {
+          button.disabled = true;
+          button.textContent = 'Checking...';
+          try {
+            const result = await api('/api/audit', { method: 'POST', body: JSON.stringify({ recheckId: lead.id }) });
+            if (result.lead) {
+              await refreshWorkspace();
+              if (state.selectedId === lead.id) renderDossier(result.lead);
+            } else {
+              notice.textContent = result.audit.error || 'Site reached. No qualifying opportunity for this profile.';
+            }
+          } catch (err) {
+            notice.textContent = err.message;
+          } finally {
+            button.disabled = false;
+            button.textContent = 'Recheck site';
+          }
+        };
+      }
       const notes = document.getElementById('notesInput');
       const hint = document.getElementById('draftHint');
       const trackChanges = () => {
         const patch = {};
         if (notes.value !== (lead.notes || '')) patch.notes = notes.value;
-        if (pitch.value !== lead.pitchDraft) patch.pitchDraft = pitch.value;
+        if (audit?.reachable !== false && pitch.value !== lead.pitchDraft) patch.pitchDraft = pitch.value;
         if (Object.keys(patch).length) state.drafts.set(lead.id, patch);
         else state.drafts.delete(lead.id);
         hint.textContent = state.drafts.has(lead.id) ? 'Unsaved changes' : '';
@@ -3048,7 +3078,7 @@ export function renderDashboardHtml(): string {
     }
 
     const SOURCE_SHORT_NAMES = {
-      'exa-buyers': 'Exa AI search',
+      'exa-buyers': 'Web search',
       'local-business': 'Local businesses',
       'domain-audit': 'Target domains',
       'reddit-buyers': 'Reddit',
@@ -3152,26 +3182,42 @@ export function renderDashboardHtml(): string {
       }
     }
 
-    const scanDraft = {
-      focus: '',
-      selectedSourceIds: [],
-      cities: [],
-      categories: [],
-      domains: [],
-      clearFirst: false
-    };
+    function preserveInputValues(container) {
+      const inputs = Array.from(container.querySelectorAll('input[id]'));
+      const values = inputs.map(input => [input.id, input.value]);
+      return () => {
+        for (const [id, value] of values) {
+          const input = document.getElementById(id);
+          if (input) input.value = value;
+        }
+      };
+    }
 
-    const SCAN_SOURCE_ITEMS = [
-      { id: 'exa-buyers', configKey: 'exaBuyers', label: 'Exa AI search' },
-      { id: 'local-business', configKey: 'localBusiness', label: 'Local businesses' },
-      { id: 'reddit-buyers', configKey: 'redditBuyers', label: 'Reddit' },
-      { id: 'hn-buyers', configKey: 'hnBuyers', label: 'Hacker News' },
-      { id: 'github-bounties', configKey: 'githubBounties', label: 'GitHub bounties' },
-      { id: 'domain-audit', configKey: 'domainAudit', label: 'Target domains' },
-      { id: 'rss-signals', configKey: 'rssSignals', label: 'RSS feeds' }
-    ];
+    function webSources() {
+      const ids = ['reddit-buyers', 'hn-buyers', 'github-bounties'];
+      if (state.overview.exaConfigured && state.overview.exaQuota?.allowed !== false) ids.push('exa-buyers');
+      if (state.overview.config.sources.rssSignals?.feeds?.length) ids.push('rss-signals');
+      return ids;
+    }
 
-    function openNewScanModal() {
+    function businessTypes(selected) {
+      return BUSINESS_CATEGORIES.map(c => {
+        const active = selected.includes(c.id);
+        return '<button type="button" data-category="' + esc(c.id) + '" aria-pressed="' + active +
+          '" class="toggle-pill' + (active ? ' selected' : '') + '">' + esc(c.label) + '</button>';
+      }).join('');
+    }
+
+    function wireTypes(box, changed) {
+      box.onclick = e => {
+        const button = e.target.closest('[data-category]');
+        if (!button) return;
+        button.setAttribute('aria-pressed', String(button.classList.toggle('selected')));
+        changed(Array.from(box.querySelectorAll('.selected'), b => b.dataset.category));
+      };
+    }
+
+    function openNewScanModal(preset) {
       if (state.overview?.demoMode) {
         openAuthModal('signup', 'Create a free account to run live customer scans.');
         return;
@@ -3184,257 +3230,71 @@ export function renderDashboardHtml(): string {
         document.getElementById('scanModal').classList.add('open');
         return;
       }
-      const cfg = state.overview.config;
-      const enabledIds = (state.overview.sources || [])
-        .filter(s => s.enabled && (s.id !== 'exa-buyers' ||
-          (state.overview.exaConfigured && state.overview.exaQuota?.allowed !== false)))
-        .map(s => s.id);
-      document.getElementById('newScanBody').replaceChildren();
-      scanDraft.focus = '';
-      scanDraft.selectedSourceIds = enabledIds.includes('local-business') ? ['local-business'] : enabledIds;
-      scanDraft.cities = [...(cfg.sources.localBusiness.locations || [])];
-      scanDraft.categories = cfg.sources.localBusiness.categories?.length
-        ? [...cfg.sources.localBusiness.categories]
-        : ['dentist', 'restaurant', 'salon'];
-      scanDraft.domains = [...(cfg.sources.domainAudit.domains || [])];
-      scanDraft.clearFirst = false;
-      renderNewScanModal();
+      const sources = state.overview.config.sources;
+      const local = sources.localBusiness;
+      const city = preset?.location ?? (state.areaRun ? document.getElementById('areaText').textContent :
+        local.enabled ? local.locations?.[0] || '' : '');
+      let categories = local.categories?.length ? [...local.categories] : ['restaurant'];
+      if (preset?.category) categories = [preset.category];
+      const body = document.getElementById('newScanBody');
+      body.innerHTML =
+        '<form id="searchForm">' +
+          '<label for="scanCityInput" class="wizard-sublabel">Location (optional)</label>' +
+          '<input class="field-input" id="scanCityInput" placeholder="Neighborhood, city, country" value="' + esc(city) + '" maxlength="180" />' +
+          '<p class="place-caption" id="scanHelp" aria-live="polite"></p>' +
+          '<div id="areaTypes"><div class="wizard-sublabel">Business types</div><div id="scanTypes" class="pill-cloud">' + businessTypes(categories) + '</div></div>' +
+          '<div id="onlineFields">' +
+            '<label for="scanFocusInput" class="wizard-sublabel">What work are you looking for?</label>' +
+            '<input class="field-input" id="scanFocusInput" placeholder="' + esc(state.overview.config.profile.expertise || 'Use my profile') + '" />' +
+            '<details id="domainOptions" class="advanced-toggle"><summary>Check specific websites instead</summary>' +
+              '<label for="scanDomains" class="wizard-sublabel">Website addresses, one per line</label>' +
+              '<textarea class="field-textarea" rows="3" id="scanDomains" placeholder="example.com">' + esc((sources.domainAudit.domains || []).join("\\n")) + '</textarea>' +
+            '</details>' +
+          '</div>' +
+        '</form>';
+      document.getElementById('newScanFooter').innerHTML =
+        '<button class="btn btn-ghost" type="button" onclick="closeNewScanModal()">Cancel</button>' +
+        '<button type="submit" form="searchForm" id="startSearch" class="btn btn-primary">Start scan</button>';
+      const form = document.getElementById('searchForm');
+      const area = document.getElementById('scanCityInput');
+      const focus = document.getElementById('scanFocusInput');
+      const details = document.getElementById('domainOptions');
+      function sync() {
+        const location = area.value.trim();
+        const domains = !location && details.open ? document.getElementById('scanDomains').value.split(/[\\s,]+/).filter(Boolean) : [];
+        document.getElementById('areaTypes').hidden = !location;
+        document.getElementById('onlineFields').hidden = !!location;
+        focus.disabled = domains.length > 0;
+        const error = location.includes(';') ? 'Enter one place using commas.' :
+          location && !categories.length ? 'Choose at least one business type.' : '';
+        document.getElementById('scanHelp').textContent = error || (location
+          ? 'Only businesses verified inside this area will appear.'
+          : domains.length ? 'Only the websites listed below will be checked.'
+          : 'Search online for people hiring. Enter a location to find businesses there instead.');
+        const submit = document.getElementById('startSearch');
+        submit.disabled = !!error;
+        submit.textContent = location ? 'Find businesses' : domains.length ? 'Check websites' : 'Start scan';
+        if (error) return;
+        if (location) return { sources: ['local-business'], cities: [location], categories };
+        if (domains.length) return { sources: ['domain-audit'], domains };
+        return { sources: webSources(), focus: focus.value.trim() };
+      }
+      wireTypes(document.getElementById('scanTypes'), values => { categories = values; sync(); });
+      form.oninput = details.ontoggle = sync;
+      form.onsubmit = e => {
+        e.preventDefault();
+        const opts = sync();
+        if (!opts || liveScan.running) return;
+        closeNewScanModal();
+        triggerScan(opts);
+      };
+      sync();
       document.getElementById('newScanModal').classList.add('open');
+      area.focus();
     }
 
     function closeNewScanModal() {
       document.getElementById('newScanModal').classList.remove('open');
-    }
-
-    function toggleScanDraftSource(sourceId) {
-      const idx = scanDraft.selectedSourceIds.indexOf(sourceId);
-      if (idx >= 0) scanDraft.selectedSourceIds.splice(idx, 1);
-      else if (sourceId === 'local-business' || scanDraft.selectedSourceIds.includes('local-business')) {
-        scanDraft.selectedSourceIds = [sourceId];
-      } else scanDraft.selectedSourceIds.push(sourceId);
-      renderNewScanModal();
-    }
-
-    function toggleScanDraftCity(city) {
-      const idx = scanDraft.cities.findIndex(c => c.toLowerCase() === city.toLowerCase());
-      if (idx >= 0) scanDraft.cities.splice(idx, 1);
-      else scanDraft.cities = [city];
-      renderNewScanModal();
-    }
-
-    function addScanDraftCity() {
-      const input = document.getElementById('scanCityInput');
-      const val = (input?.value || '').trim();
-      if (!val) return;
-      input.value = '';
-      scanDraft.cities = [val];
-      renderNewScanModal();
-    }
-
-    function clearScanDraftCities() {
-      scanDraft.cities = [];
-      renderNewScanModal();
-    }
-
-    function toggleScanDraftCategory(catId) {
-      const idx = scanDraft.categories.indexOf(catId);
-      if (idx >= 0) scanDraft.categories.splice(idx, 1);
-      else scanDraft.categories.push(catId);
-      renderNewScanModal();
-    }
-
-    function addScanDraftDomain() {
-      const input = document.getElementById('scanDomainInput');
-      const val = (input?.value || '').trim();
-      if (!val) return;
-      input.value = '';
-      if (!scanDraft.domains.includes(val)) {
-        scanDraft.domains.push(val);
-      }
-      renderNewScanModal();
-    }
-
-    function removeScanDraftDomain(domain) {
-      const idx = scanDraft.domains.indexOf(domain);
-      if (idx >= 0) scanDraft.domains.splice(idx, 1);
-      renderNewScanModal();
-    }
-
-    function toggleScanClearFirst() {
-      scanDraft.clearFirst = !scanDraft.clearFirst;
-      renderNewScanModal();
-    }
-
-    function updateScanFocus(val) {
-      scanDraft.focus = val;
-    }
-
-    function preserveInputValues(container) {
-      const inputs = Array.from(container.querySelectorAll('input[id]'));
-      const values = inputs.map(input => [input.id, input.value]);
-      return () => {
-        for (const [id, value] of values) {
-          const input = document.getElementById(id);
-          if (input) input.value = value;
-        }
-      };
-    }
-
-    function renderNewScanModal() {
-      const restoreInputs = preserveInputValues(document.getElementById('newScanBody'));
-      const totalStored = state.overview?.stats?.total ?? 0;
-
-      const exaQuota = state.overview?.exaQuota;
-      const sourcePills = SCAN_SOURCE_ITEMS.map(item => {
-        if (item.id === 'rss-signals' && !state.overview.config.sources.rssSignals?.feeds?.length) return '';
-        const isExaUnset = item.id === 'exa-buyers' && !state.overview?.exaConfigured;
-        const isExaExhausted = item.id === 'exa-buyers' && exaQuota && !exaQuota.allowed;
-        const disabled = isExaUnset || isExaExhausted;
-        const selected = !disabled && scanDraft.selectedSourceIds.includes(item.id);
-        let label = item.label;
-        if (item.id === 'exa-buyers' && exaQuota) {
-          label = exaQuota.allowed
-            ? (item.label + ' (' + exaQuota.remainingToday + '/' + exaQuota.dailyLimit + ' today)')
-            : (item.label + ' (limit reached)');
-        }
-        const titleAttr = isExaUnset
-          ? 'disabled title="Set EXA_API_KEY in .env"'
-          : isExaExhausted
-            ? ('disabled title="' + esc(exaQuota.reason || 'Daily Exa limit reached') + '"')
-            : ('onclick="toggleScanDraftSource(\\'' + item.id + '\\')"');
-        return '<button type="button" class="toggle-pill ' + (selected ? 'selected' : '') + '" ' +
-          titleAttr +
-          '>' + esc(label) + '</button>';
-      }).join('');
-
-      const localSelected = scanDraft.selectedSourceIds.includes('local-business');
-      let localBlock = '';
-      if (localSelected) {
-        const cityPool = Array.from(new Set([...scanDraft.cities, ...QUICK_CITIES]));
-        const activeCitiesLower = new Set(scanDraft.cities.map(c => c.toLowerCase()));
-        const cityPills = cityPool.map(city =>
-          '<button type="button" class="toggle-pill ' + (activeCitiesLower.has(city.toLowerCase()) ? 'selected' : '') + '" onclick="toggleScanDraftCity(\\'' + esc(city).replace(/'/g, "\\\\'") + '\\')">' + esc(city) + '</button>'
-        ).join('');
-
-        const activeCats = new Set(scanDraft.categories);
-        const catPills = BUSINESS_CATEGORIES.map(c =>
-          '<button type="button" class="toggle-pill ' + (activeCats.has(c.id) ? 'selected' : '') + '" onclick="toggleScanDraftCategory(\\'' + c.id + '\\')">' + esc(c.label) + '</button>'
-        ).join('');
-
-        localBlock =
-          '<div class="wizard-sublabel" style="display:flex;align-items:center;justify-content:space-between;">' +
-            '<span>Location' + (scanDraft.cities.length ? (' (' + esc(scanDraft.cities.join(', ')) + ')') : '') + '</span>' +
-            (scanDraft.cities.length ? '<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 10px;font-size:12.5px;" onclick="clearScanDraftCities()">Clear cities</button>' : '') +
-          '</div>' +
-          '<div class="pill-cloud">' + cityPills + '</div>' +
-          '<div class="inline-add">' +
-            '<input id="scanCityInput" class="field-input" type="text" placeholder="Neighborhood, city, country" oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftCity();}" />' +
-            '<button type="button" class="btn" onclick="addScanDraftCity()">Use location</button>' +
-          '</div>' +
-          '<div class="wizard-sublabel">Business types</div>' +
-          '<div class="pill-cloud">' + catPills + '</div>';
-      }
-
-      const domainSelected = scanDraft.selectedSourceIds.includes('domain-audit');
-      let domainBlock = '';
-      if (domainSelected) {
-        const domPills = scanDraft.domains.map(d =>
-          '<button type="button" class="toggle-pill selected" onclick="removeScanDraftDomain(\\'' + esc(d).replace(/'/g, "\\\\'") + '\\')">' + esc(d) + ' <span class="toggle-pill-rm">&times;</span></button>'
-        ).join('');
-        domainBlock =
-          '<div class="wizard-sublabel">Domains</div>' +
-          (domPills ? '<div class="pill-cloud">' + domPills + '</div>' : '') +
-          '<div class="inline-add">' +
-            '<input id="scanDomainInput" class="field-input" type="text" placeholder="Type a domain..." oninput="syncNewScanFooter()" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addScanDraftDomain();}" />' +
-            '<button type="button" class="btn" onclick="addScanDraftDomain()">Add</button>' +
-          '</div>';
-      }
-
-      const clearToggle = totalStored > 0
-        ? '<div class="wizard-sublabel">Results</div>' +
-          '<div class="pill-cloud">' +
-            '<button type="button" class="toggle-pill ' + (scanDraft.clearFirst ? 'selected' : '') + '" onclick="toggleScanClearFirst()">Clear previous (' + totalStored + ') first</button>' +
-          '</div>'
-        : '';
-
-      document.getElementById('newScanBody').innerHTML =
-        '<div class="wizard-sublabel" style="margin-top:0;">Focus (optional)</div>' +
-        '<input id="scanFocusInput" class="field-input wizard-input-lg" type="text" placeholder="Leave blank for profile, or type a niche..." value="' + esc(scanDraft.focus) + '" oninput="updateScanFocus(this.value)" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();confirmStartScan();}" />' +
-        '<div class="wizard-sublabel">Sources</div>' +
-        '<div class="pill-cloud">' + sourcePills + '</div>' +
-        '<p class="place-caption">Local searches run separately from web sources. Typing a location replaces the selected area.</p>' +
-        localBlock +
-        domainBlock +
-        clearToggle;
-
-      restoreInputs();
-      syncNewScanFooter();
-    }
-
-    function syncNewScanFooter() {
-      const localSelected = scanDraft.selectedSourceIds.includes('local-business');
-      const domainSelected = scanDraft.selectedSourceIds.includes('domain-audit');
-      const typedCity = document.getElementById('scanCityInput')?.value?.trim() || '';
-      const typedDomain = document.getElementById('scanDomainInput')?.value?.trim() || '';
-
-      let missingHint = '';
-      if (scanDraft.selectedSourceIds.length === 0) {
-        missingHint = 'Pick at least one source';
-      } else if (localSelected && (typedCity || scanDraft.cities.join('')).includes(';')) {
-        missingHint = 'Separate place names with commas';
-      } else if (localSelected && scanDraft.cities.length === 0 && !typedCity) {
-        missingHint = 'Enter a location';
-      } else if (localSelected && scanDraft.categories.length === 0) {
-        missingHint = 'Pick a business type';
-      } else if (domainSelected && scanDraft.domains.length === 0 && !typedDomain) {
-        missingHint = 'Type a domain';
-      }
-
-      document.getElementById('newScanFooter').innerHTML =
-        '<button type="button" class="btn btn-ghost" onclick="closeNewScanModal()">Cancel</button>' +
-        '<div class="wizard-footer-right">' +
-          (missingHint ? '<span class="wizard-hint">' + esc(missingHint) + '</span>' : '') +
-          '<button type="button" class="btn btn-primary" ' + (missingHint ? 'disabled ' : '') + 'onclick="confirmStartScan()">Start scan</button>' +
-        '</div>';
-    }
-
-    function confirmStartScan() {
-      // Auto-capture any typed city/domain even if user didn't click Add first
-      const pendingCity = document.getElementById('scanCityInput')?.value?.trim();
-      if (pendingCity) {
-        scanDraft.cities = [pendingCity];
-      }
-      const pendingDomain = document.getElementById('scanDomainInput')?.value?.trim();
-      if (pendingDomain && !scanDraft.domains.includes(pendingDomain)) {
-        scanDraft.domains.push(pendingDomain);
-      }
-
-      if (scanDraft.selectedSourceIds.length === 0) return;
-      if (scanDraft.selectedSourceIds.includes('local-business') && (scanDraft.cities.length === 0 || scanDraft.categories.length === 0)) {
-        renderNewScanModal();
-        return;
-      }
-      if (scanDraft.selectedSourceIds.includes('domain-audit') && scanDraft.domains.length === 0) {
-        renderNewScanModal();
-        return;
-      }
-
-      if (scanDraft.selectedSourceIds.includes('local-business') && scanDraft.cities.some(city => city.includes(';'))) {
-        syncNewScanFooter();
-        document.getElementById('scanCityInput')?.focus();
-        return;
-      }
-      if (scanDraft.clearFirst && !confirm('Delete all prospects and scan history before starting? This cannot be undone.')) return;
-      const opts = {
-        sources: [...scanDraft.selectedSourceIds],
-        focus: scanDraft.focus.trim(),
-        cities: [...scanDraft.cities],
-        categories: [...scanDraft.categories],
-        domains: [...scanDraft.domains],
-        clearFirst: scanDraft.clearFirst
-      };
-      closeNewScanModal();
-      triggerScan(opts);
     }
 
     async function triggerScan(scanOptions) {
@@ -3445,13 +3305,13 @@ export function renderDashboardHtml(): string {
 
       let selectedIds = scanOptions?.sources?.length
         ? scanOptions.sources
-        : (state.overview.sources || []).filter(s => s.enabled).map(s => s.id);
+        : webSources();
 
       const localOnly = selectedIds.includes('local-business');
       if (localOnly) selectedIds = ['local-business'];
       const areaLabel = (scanOptions?.cities || state.overview.config?.sources?.localBusiness?.locations || []).join(' / ');
       if (selectedIds.length === 0) {
-        showBanner('Pick at least one source before scanning.', true);
+        showBanner('Choose what to search for.', true);
         openNewScanModal();
         return;
       }
@@ -3467,6 +3327,8 @@ export function renderDashboardHtml(): string {
       liveScan.checked = 0;
       liveScan.found = 0;
       liveScan.filtered = 0;
+      document.getElementById('scanReview').hidden = true;
+      document.getElementById('reviewList').replaceChildren();
       liveScan.feed = [];
       liveScan.sources = selectedIds.map(id => {
         const meta = (state.overview.sources || []).find(s => s.id === id);
@@ -3556,6 +3418,18 @@ export function renderDashboardHtml(): string {
         } else if (ev.type === 'lead_rejected') {
           liveScan.checked += 1;
           liveScan.filtered += 1;
+          if (ev.reviewUrl && /^https?:\\/\\//i.test(ev.reviewUrl)) {
+            const list = document.getElementById('reviewList');
+            const link = document.createElement('a');
+            link.href = ev.reviewUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = 'scan-feed-log';
+            link.textContent = ev.title + ' - ' + ev.reason + (ev.indexedTitle ? ' Indexed title: ' + ev.indexedTitle : '');
+            list.append(link);
+            document.getElementById('scanReview').hidden = false;
+            document.getElementById('reviewCount').textContent = 'Unscored websites (' + list.childElementCount + ')';
+          }
         } else if (ev.type === 'source_done') {
           const row = liveScan.sources.find(s => s.id === ev.metrics.sourceId);
           if (row) {
@@ -3607,7 +3481,9 @@ export function renderDashboardHtml(): string {
             liveScan.feed.unshift({ kind: 'log', text: issue });
             showBanner(issue, true);
           } else if (!summary.totalQualified) {
-            heading = summary.totalFetched ? 'No matches passed your profile filters' : 'No verified businesses found';
+            heading = !document.getElementById('scanReview').hidden
+              ? 'No matches scored. Review unverified sites below.'
+              : summary.totalFetched ? 'No matches passed your profile filters' : 'No verified businesses found';
           }
         } else if (summary.newLeads && document.getElementById('scanModal').classList.contains('open')) {
           resetFilters();
@@ -3762,7 +3638,7 @@ export function renderDashboardHtml(): string {
             await showResult(res.lead);
           }
         } else {
-          showBanner(res.qualification?.rejectionReason || 'No matching issues found.');
+          showBanner(res.audit?.error || res.qualification?.rejectionReason || 'No matching issues found.');
         }
       } catch (err) {
         showBanner(err.message, true);
@@ -3792,11 +3668,6 @@ export function renderDashboardHtml(): string {
         cfg.sources.localBusiness.enabled = true;
         cfg.sources.localBusiness.locations = [localPreset.location];
         cfg.sources.localBusiness.categories = [localPreset.category];
-      }
-      if (cfg.sources.localBusiness.enabled && cfg.sources.localBusiness.locations.length) {
-        for (const source of WIZARD_SOURCES) {
-          if (source.key !== 'localBusiness' && cfg.sources[source.key]) cfg.sources[source.key].enabled = false;
-        }
       }
       document.getElementById('wizardBody').replaceChildren();
       state.draftConfig = cfg;
@@ -3863,15 +3734,14 @@ export function renderDashboardHtml(): string {
       document.getElementById('profileError').textContent = '';
       if (step > state.wizardStep) {
         if (!addFeed()) return;
-        if (state.draftConfig.sources.rssSignals.enabled && !state.draftConfig.sources.rssSignals.feeds.length && state.wizardStep === 2) {
-          document.getElementById('profileError').textContent = 'Add a feed or turn off RSS feeds.';
-          return;
-        }
         const pendingCity = document.getElementById('customCityInput')?.value.trim();
         const pendingDomain = document.getElementById('customDomainInput')?.value.trim();
         if (document.getElementById('customSkillInput')?.value.trim()) addCustomSkill();
         const sources = state.draftConfig.sources;
-        if (pendingCity) sources.localBusiness.locations = [pendingCity];
+        if (state.wizardStep === 2) {
+          sources.localBusiness.enabled = Boolean(pendingCity);
+          sources.localBusiness.locations = pendingCity ? [pendingCity] : [];
+        }
         if (state.wizardStep === 2 && sources.localBusiness.enabled) {
           const local = sources.localBusiness;
           if (!local.locations.length || !local.categories.length || local.locations.some(place => place.includes(';'))) {
@@ -3953,42 +3823,6 @@ export function renderDashboardHtml(): string {
       renderWizard();
     }
 
-    function toggleSource(key) {
-      const sources = state.draftConfig.sources;
-      sources[key].enabled = !sources[key].enabled;
-      if (sources[key].enabled && key === 'localBusiness') {
-        for (const source of WIZARD_SOURCES) {
-          if (source.key !== key && sources[source.key]) sources[source.key].enabled = false;
-        }
-      } else if (sources[key].enabled) sources.localBusiness.enabled = false;
-      renderWizard();
-    }
-
-    function toggleCategory(catId) {
-      const list = state.draftConfig.sources.localBusiness.categories;
-      const idx = list.indexOf(catId);
-      if (idx >= 0) list.splice(idx, 1);
-      else list.push(catId);
-      renderWizard();
-    }
-
-    function toggleCity(city) {
-      const list = state.draftConfig.sources.localBusiness.locations;
-      const idx = list.findIndex(c => c.toLowerCase() === city.toLowerCase());
-      if (idx >= 0) list.splice(idx, 1);
-      else state.draftConfig.sources.localBusiness.locations = [city];
-      renderWizard();
-    }
-
-    function addCustomCity() {
-      const input = document.getElementById('customCityInput');
-      const val = (input?.value || '').trim();
-      if (!val) return;
-      input.value = '';
-      state.draftConfig.sources.localBusiness.locations = [val];
-      renderWizard();
-    }
-
     function addCustomDomain() {
       const input = document.getElementById('customDomainInput');
       const val = (input?.value || '').trim();
@@ -4025,6 +3859,7 @@ export function renderDashboardHtml(): string {
       ).join('');
 
       const body = document.getElementById('wizardBody');
+      const sitesOpen = document.getElementById('savedSites')?.open;
       const restoreInputs = preserveInputValues(body);
       const footer = document.getElementById('wizardFooter');
 
@@ -4058,41 +3893,10 @@ export function renderDashboardHtml(): string {
             '<button type="button" class="btn" onclick="addCustomSkill()">Add</button>' +
           '</div>';
       } else if (step === 2) {
-        const sourcePills = WIZARD_SOURCES.map(src => {
-          const isExaUnset = src.key === 'exaBuyers' && !state.overview?.exaConfigured;
-          const active = cfg.sources[src.key]?.enabled && !isExaUnset;
-          return '<button type="button" class="toggle-pill ' + (active ? 'selected' : '') + '" ' +
-            (isExaUnset ? 'disabled title="Set EXA_API_KEY in .env to enable"' : 'onclick="toggleSource(\\'' + src.key + '\\')"') +
-            '>' + esc(src.label) + '</button>';
-        }).join('');
-
-        let localBlock = '';
-        if (cfg.sources.localBusiness.enabled) {
-          const activeCats = new Set(cfg.sources.localBusiness.categories || []);
-          const catPills = BUSINESS_CATEGORIES.map(c =>
-            '<button type="button" class="toggle-pill ' + (activeCats.has(c.id) ? 'selected' : '') + '" onclick="toggleCategory(\\'' + c.id + '\\')">' + esc(c.label) + '</button>'
-          ).join('');
-
-          const activeCities = cfg.sources.localBusiness.locations || [];
-          const cityPool = Array.from(new Set([...activeCities, ...QUICK_CITIES]));
-          const activeCityLower = new Set(activeCities.map(c => c.toLowerCase()));
-          const cityPills = cityPool.map(city =>
-            '<button type="button" class="toggle-pill ' + (activeCityLower.has(city.toLowerCase()) ? 'selected' : '') + '" onclick="toggleCity(\\'' + esc(city).replace(/'/g, "\\\\'") + '\\')">' + esc(city) + '</button>'
-          ).join('');
-
-          localBlock =
-            '<div class="wizard-sublabel">Business types</div>' +
-            '<div class="pill-cloud">' + catPills + '</div>' +
-            '<div class="wizard-sublabel">Location</div>' +
-            '<div class="pill-cloud">' + cityPills + '</div>' +
-            '<div class="inline-add">' +
-              '<input id="customCityInput" class="field-input" type="text" placeholder="Neighborhood, city, country" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();addCustomCity();}" />' +
-              '<button type="button" class="btn" onclick="addCustomCity()">Use location</button>' +
-            '</div>';
-        }
-
+        const local = cfg.sources.localBusiness;
+        const city = local.enabled ? local.locations?.[0] || '' : '';
         let domainBlock = '';
-        if (cfg.sources.domainAudit.enabled) {
+        {
           const domPills = (cfg.sources.domainAudit.domains || []).map(d =>
             '<button type="button" class="toggle-pill selected" onclick="removeDomain(\\'' + esc(d).replace(/'/g, "\\\\'") + '\\')">' + esc(d) + ' <span class="toggle-pill-rm">&times;</span></button>'
           ).join('');
@@ -4106,8 +3910,7 @@ export function renderDashboardHtml(): string {
         }
 
         const rss = cfg.sources.rssSignals;
-        const feedBlock = rss.enabled
-          ? '<label class="wizard-sublabel" for="feedUrl">RSS or Atom feeds</label>' +
+        const feedBlock = '<label class="wizard-sublabel" for="feedUrl">RSS or Atom feeds</label>' +
             '<div class="pill-cloud">' + rss.feeds.map((feed, index) =>
               '<button type="button" class="toggle-pill selected" onclick="removeFeed(' + index + ')">' +
                 esc(feed.url) + ' &times;</button>'
@@ -4115,19 +3918,25 @@ export function renderDashboardHtml(): string {
             '<div class="inline-add">' +
               '<input id="feedUrl" class="field-input" type="url" placeholder="https://example.com/feed" onkeydown="if(event.key===\\'Enter\\'){event.preventDefault();if(addFeed())renderWizard();}" />' +
               '<button type="button" class="btn" onclick="if(addFeed())renderWizard()">Add</button>' +
-            '</div>' : '';
+            '</div>';
 
         body.innerHTML =
           '<h2 id="wizardQuestion" class="wizard-question">Where should we look?</h2>' +
-          '<div class="pill-cloud">' + sourcePills + '</div>' +
-          '<p class="place-caption">Local searches run separately from web sources. Typing a location replaces the selected area.</p>' +
-        localBlock +
-          domainBlock +
-          feedBlock;
+          '<label for="customCityInput" class="wizard-sublabel">Default location (optional)</label>' +
+          '<input id="customCityInput" class="field-input" placeholder="Neighborhood, city, country" value="' + esc(city) + '" />' +
+          '<p class="place-caption">Leave blank for online requests. You can change this with every scan.</p>' +
+          '<div id="defaultTypes"><div class="wizard-sublabel">Business types</div><div class="pill-cloud" id="profileTypes">' + businessTypes(local.categories || []) + '</div></div>' +
+          '<details class="advanced-toggle" id="savedSites"><summary>Saved websites and feeds</summary>' + domainBlock + feedBlock + '</details>';
+        document.getElementById('savedSites').open = Boolean(sitesOpen);
+        const input = document.getElementById('customCityInput');
+        input.oninput = () => {
+          local.enabled = !!input.value.trim();
+          local.locations = local.enabled ? [input.value.trim()] : [];
+          document.getElementById('defaultTypes').hidden = !local.enabled;
+        };
+        input.oninput();
+        wireTypes(document.getElementById('profileTypes'), values => { local.categories = values; });
       } else {
-        const enabledCount = WIZARD_SOURCES.filter(
-          s => cfg.sources[s.key]?.enabled && (s.key !== 'exaBuyers' || state.overview?.exaConfigured)
-        ).length;
         const presetLabel = PRESET_SHORT_LABELS[cfg.profile.preset] || cfg.profile.expertise;
         const skillCount = (cfg.profile.skills || []).length;
         const cities = (cfg.sources.localBusiness.locations || []).join(', ');
@@ -4138,7 +3947,6 @@ export function renderDashboardHtml(): string {
           '<div class="summary-strip">' +
             '<span class="summary-pill">' + esc(presetLabel) + '</span>' +
             '<span class="summary-pill">' + skillCount + ' skill' + (skillCount === 1 ? '' : 's') + '</span>' +
-            '<span class="summary-pill">' + enabledCount + ' source' + (enabledCount === 1 ? '' : 's') + '</span>' +
             (cfg.sources.localBusiness.enabled && cities ? '<span class="summary-pill">' + esc(cities) + '</span>' : '') +
           '</div>' +
           '<details class="advanced-toggle">' +
@@ -4183,12 +3991,20 @@ export function renderDashboardHtml(): string {
     async function persistProfile(runAfter) {
       const cfg = state.draftConfig;
       cfg.profile.name = (cfg.profile.name || '').trim() || 'Developer';
+      cfg.sources.rssSignals.enabled = Boolean(cfg.sources.rssSignals.feeds?.length);
+      cfg.sources.domainAudit.enabled = Boolean(cfg.sources.domainAudit.domains?.length);
+      for (const key of ['redditBuyers','hnBuyers','githubBounties','exaBuyers']) {
+        if (cfg.sources[key]) cfg.sources[key].enabled = key !== 'exaBuyers' || state.overview.exaConfigured;
+      }
       await api('/api/config', { method: 'PUT', body: JSON.stringify(cfg) });
       closeConfigModal();
       await loadOverview();
       if (state.leads.length === 0) renderEmptyCanvas();
       if (runAfter) {
-        await triggerScan();
+        const local = cfg.sources.localBusiness;
+        await triggerScan(local.enabled && local.locations.length
+          ? { sources: ['local-business'], cities: local.locations, categories: local.categories }
+          : { sources: webSources() });
       } else {
         showBanner('Profile saved.');
       }
@@ -4300,10 +4116,7 @@ export function renderDashboardHtml(): string {
         if (!state.overview?.configured) {
           openConfigModal(0, pending);
         } else if (pending) {
-          placeInput.value = pending.location;
-          placeCategory.value = pending.category;
-          openPlaceFinder();
-          placeForm.requestSubmit();
+          openNewScanModal(pending);
         }
       } catch (err) {
         msg.textContent = err.message || 'Authentication failed';
@@ -4379,9 +4192,13 @@ export function renderDashboardHtml(): string {
         const location = (params.get('location') || '').trim();
         const category = params.get('category');
         if (BUSINESS_CATEGORIES.some(c => c.id === category)) placeCategory.value = category;
-        placeInput.value = location;
-        openPlaceFinder();
-        if (location) placeForm.requestSubmit();
+        if (!state.overview.demoMode && state.overview.configured) {
+          openNewScanModal({ location, category: BUSINESS_CATEGORIES.some(c => c.id === category) ? category : undefined });
+        } else {
+          placeInput.value = location;
+          openPlaceFinder();
+          if (location) placeForm.requestSubmit();
+        }
       }
       if (state.overview?.demoMode && (authIntent === 'login' || authIntent === 'signup')) {
         openAuthModal(authIntent);

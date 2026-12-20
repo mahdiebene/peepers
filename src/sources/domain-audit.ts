@@ -37,7 +37,7 @@ export const domainAuditSource: LeadSourcePlugin = {
     context.logger(`[domain-audit] Auditing ${urls.length} target website(s)...`);
 
     const results = await mapWithConcurrency(urls, 4, async (url): Promise<RawCandidate> => {
-      const audit = await auditWebsite(url, { timeoutMs: 8500, signal: context.signal });
+      const audit = await auditWebsite(url, { timeoutMs: 12000, signal: context.signal });
       const hostname = new URL(url).hostname.replace(/^www\./, '');
       const cleanedTitle = audit.title?.replace(/^https?:\/\//i, '').replace(/\/$/, '').trim();
       const displayTitle =
@@ -47,7 +47,7 @@ export const domainAuditSource: LeadSourcePlugin = {
       const issueSummary =
         audit.issues.length > 0
           ? `Detected issues: ${audit.issues.map((i) => i.label).join('; ')}.`
-          : 'No obvious homepage issues detected.';
+          : audit.error ?? 'No obvious homepage issues detected.';
 
       return {
         sourceId: 'domain-audit',

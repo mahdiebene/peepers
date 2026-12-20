@@ -274,7 +274,7 @@ export function parseExaBuyerResponse(
 
     candidates.push({
       sourceId: 'exa-buyers',
-      sourceName: 'Exa AI Search',
+      sourceName: 'Web search',
       customerType: 'founder-buyer',
       title: item.title.trim(),
       description,
@@ -301,7 +301,7 @@ export function parseExaBuyerResponse(
 
       candidates.push({
         sourceId: 'exa-buyers',
-        sourceName: 'Exa AI Search',
+        sourceName: 'Web search',
         customerType: 'founder-buyer',
         title,
         description: highlightsText.slice(0, 1500) || title,
@@ -322,7 +322,7 @@ export function parseExaBuyerResponse(
 
 export const exaBuyersSource: LeadSourcePlugin = {
   id: 'exa-buyers',
-  name: 'Exa AI Search',
+  name: 'Web search',
   description:
     'Semantic web search via Exa API with structured customer extraction.',
   isEnabled(config) {
@@ -338,7 +338,7 @@ export const exaBuyersSource: LeadSourcePlugin = {
 
     const buyerQuery = `recent posts from founders, startups, or business owners looking to hire a freelance ${skillsText} developer or agency for a project`;
     context.logger(
-      `[exa-buyers] Searching live web for ${skillsText} buyer requests...`
+      `[web] Searching live web for ${skillsText} buyer requests...`
     );
 
     const buyerResponse = await runWithExaFallback(
@@ -377,3 +377,40 @@ export const exaBuyersSource: LeadSourcePlugin = {
     return all;
   }
 };
+
+// An indexed title can help a person identify a map listing for manual review.
+// It never qualifies a business, supplies a location, or replaces live page evidence.
+export async function addIndexedTitles(candidates: RawCandidate[], context: LeadSourceContext) {
+  const keys = resolveExaApiKeys(context.config);
+  if (!keys.length || context.signal?.aborted) return;
+  const listings = new Map<string, RawCandidate[]>();
+  for (const item of candidates) {
+    const audit = item.audit;
+    if (!audit || audit.reachable || ![200, 403, 429].includes(audit.httpStatus ?? 0)) continue;
+    if (item.sourceId !== 'local-business' || !item.websiteUrl) continue;
+    const url = new URL(item.websiteUrl);
+    if (url.search || url.username || url.password || url.port || !['https:', 'http:'].includes(url.protocol)) continue;
+    url.hash = '';
+    if (!listings.has(url.href) && listings.size >= 8) continue;
+    listings.set(url.href, [...(listings.get(url.href) ?? []), item]);
+  }
+  if (!listings.size) return;
+  try {
+    if (context.reserveExa ? !await context.reserveExa() : !context.config.sources.exaBuyers?.enabled) return;
+    context.logger('[local-business] Looking up indexed titles for manual review...');
+    const signal = AbortSignal.timeout(9000);
+    const combined = context.signal ? AbortSignal.any([context.signal, signal]) : signal;
+    const result = await runWithExaFallback(keys, apiKey => new Exa(apiKey).getContents(
+      Array.from(listings.keys()), { livecrawl: 'never', text: { maxCharacters: 300 } }, { signal: combined }
+    ), { signal: combined });
+    for (const match of result.results) {
+      const exact = normalizeUrl(match.url);
+      if (!exact || !match.title || !match.text?.trim()) continue;
+      if (/access denied|forbidden|just a moment|security check|captcha|page not found/i.test(match.title)) continue;
+      for (const item of listings.get(exact) ?? []) item.indexedTitle = match.title.slice(0, 130);
+    }
+  } catch {
+    context.signal?.throwIfAborted();
+    context.logger('[local-business] Indexed titles unavailable. Unverified sites stay unscored.');
+  }
+}

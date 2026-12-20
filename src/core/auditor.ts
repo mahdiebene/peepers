@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { AuditIssue, ContactInfo, WebsiteAudit } from '../types.js';
-import { assertSafePublicUrl, isPrivateOrLocalHostname, normalizeUrl, safeFetchText } from '../utils/http.js';
+import { isPrivateOrLocalHostname, normalizeUrl, safeFetchText } from '../utils/http.js';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const IGNORED_EMAIL_DOMAINS = [
@@ -98,6 +98,7 @@ export interface RawHtmlAuditInput {
   responseTimeMs: number;
   headers: Record<string, string>;
   html: string;
+  truncated?: boolean;
   businessCategory?: string;
 }
 
@@ -264,19 +265,45 @@ function isUsableEmail(email: string): boolean {
 }
 
 export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
+  const skip = (message: string): WebsiteAudit => ({
+    ...makeUnreachableAudit(input.url, message), httpStatus: input.httpStatus,
+    finalUrl: input.finalUrl, responseTimeMs: input.responseTimeMs
+  });
+  if (input.httpStatus !== 200) {
+    const blocked = [401, 403, 407, 429, 451].includes(input.httpStatus);
+    return skip((blocked ? 'Access restricted' : 'Could not verify the page') +
+      ' (HTTP ' + input.httpStatus + '). No website score.');
+  }
+  const mime = getHeader(input.headers, 'content-type')?.split(';')[0].trim().toLowerCase();
+  if ((mime && !['text/html','application/xhtml+xml'].includes(mime)) ||
+      !/<(?:html|head|body|title|main|article|section|h1|p|div|a)\b/i.test(input.html)) {
+    return skip('The response was not a readable web page. No website score.');
+  }
+  if (input.truncated) return skip('The page was only partially downloaded. No website score.');
   const $ = cheerio.load(input.html);
+  const headings = [$('title').first().text().trim(), $('h1').first().text().trim()];
+  const visible = $('body').clone().find('script,style,noscript,template,svg').remove().end().text().replace(/\s+/g, ' ').trim();
+  if (getHeader(input.headers, 'cf-mitigated') === 'challenge' ||
+      headings.some(heading => /^(?:just a moment|access denied|attention required|forbidden|security check|verify (?:that )?you|robot check|page not found|404\b|error\s*403|service unavailable|request blocked|checking your browser|too many requests|internal server error|bad gateway|gateway timeout|temporarily unavailable|(?:error )?50[0234]\b)/i.test(heading)) ||
+      /(?:verify (?:that )?you(?: are|'re) (?:a )?human|enable javascript and cookies to continue|unusual traffic from your|checking (?:your )?browser before accessing)/i.test(visible.slice(0,500)) ||
+      $('#challenge-running,#challenge-form,#cf-challenge-running').length) {
+    return skip('The site returned an access check or error page. No website score.');
+  }
+  if (visible.length < 24 || /^(?:loading[.! ]*|please enable javascript.*|you need to enable javascript.*)$/i.test(visible)) {
+    return skip('Too little page content to verify. The site may need JavaScript. No website score.');
+  }
   const lowerHtml = input.html.toLowerCase();
-  const bodyText = $('body').text().replace(/\s+/g, ' ').trim();
+  const bodyText = visible;
   const lowerBody = bodyText.toLowerCase();
   const currentYear = new Date().getFullYear();
 
   const isHttps = input.finalUrl.startsWith('https://');
   const title = $('title').first().text().trim() || undefined;
   const metaDescription =
-    $('meta[name="description"]').attr('content')?.trim() ||
+    $('meta[name="description" i]').attr('content')?.trim() ||
     $('meta[property="og:description"]').attr('content')?.trim() ||
     undefined;
-  const hasViewport = Boolean($('meta[name="viewport"]').attr('content')?.trim());
+  const hasViewport = Boolean($('meta[name="viewport" i]').attr('content')?.trim());
   const hasOpenGraph = Boolean(
     $('meta[property="og:title"]').attr('content') || $('meta[property="og:image"]').attr('content')
   );
@@ -306,16 +333,6 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
   const htmlBytes = Buffer.byteLength(input.html, 'utf8');
   const issues: AuditIssue[] = [];
 
-  if (input.httpStatus >= 400) {
-    issues.push({
-      code: 'http_error',
-      category: 'availability',
-      severity: 'high',
-      label: `Website returning HTTP ${input.httpStatus}`,
-      detail: `The public site responded with status ${input.httpStatus}, losing potential visitors.`
-    });
-  }
-
   if (!isHttps) {
     issues.push({
       code: 'no_https',
@@ -341,8 +358,8 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
       code: 'slow_ttfb',
       category: 'performance',
       severity: input.responseTimeMs >= 4000 ? 'high' : 'medium',
-      label: `Slow server response (${(input.responseTimeMs / 1000).toFixed(1)}s)`,
-      detail: `Homepage took ${input.responseTimeMs}ms to respond, hurting SEO and conversions.`
+      label: `Page download took ${(input.responseTimeMs / 1000).toFixed(1)}s on one check`,
+      detail: `Homepage took ${input.responseTimeMs}ms including redirects and download. Verify with repeated checks.`
     });
   }
 
@@ -356,7 +373,7 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
     });
   }
 
-  if (!title || title.length < 10) {
+  if (!title || /^(home|untitled|index|welcome)$/i.test(title)) {
     issues.push({
       code: 'missing_title',
       category: 'seo',
@@ -482,12 +499,12 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
   ]);
 
   const normalizedCategory = (input.businessCategory ?? '').toLowerCase();
-  if (!hasBookingWidget && (!normalizedCategory || serviceCategories.has(normalizedCategory))) {
+  if (!hasBookingWidget && serviceCategories.has(normalizedCategory)) {
     issues.push({
       code: 'no_online_booking',
       category: 'automation',
       severity: normalizedCategory ? 'high' : 'medium',
-      label: 'No online booking / scheduling detected',
+      label: 'No booking link seen on this page',
       detail: 'Customers cannot self-book appointments online — strong opportunity for booking or AI automation.'
     });
   }
@@ -497,7 +514,7 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
       code: 'no_online_store',
       category: 'ecommerce',
       severity: 'high',
-      label: 'Retail business without online store/checkout',
+      label: 'No online store or checkout link seen on this page',
       detail: 'Physical shop appears to lack online shopping cart or e-commerce checkout.'
     });
   }
@@ -507,7 +524,7 @@ export function analyzeHtmlForAudit(input: RawHtmlAuditInput): WebsiteAudit {
   return {
     url: input.url,
     finalUrl: input.finalUrl,
-    reachable: input.httpStatus < 500,
+    reachable: true,
     httpStatus: input.httpStatus,
     isHttps,
     responseTimeMs: input.responseTimeMs,
@@ -541,70 +558,43 @@ export async function auditWebsite(
   }
 
   const parsed = new URL(normalized);
-  if (isPrivateOrLocalHostname(parsed.hostname)) {
-    return makeUnreachableAudit(normalized, 'Blocked local/private network address for safety');
+  if (isPrivateOrLocalHostname(parsed.hostname) || parsed.username || parsed.password) {
+    return makeUnreachableAudit(normalized, 'Enter a public website URL without login details.');
   }
 
-  try {
-    await assertSafePublicUrl(normalized);
-  } catch (error) {
-    return makeUnreachableAudit(normalized, error instanceof Error ? error.message : 'Blocked unsafe URL');
-  }
+  // Follow normal redirects, checking the destination at every hop. Retry transient
+  // failures once. Do not retry denials or challenge pages.
+  const attempts = [normalized];
+  if (parsed.protocol === 'http:' && !parsed.port) {
+    attempts.unshift(normalized.replace(/^http:/, 'https:'));
+  } else if (!/^https?:\/\//i.test(rawUrl.trim())) {
+    attempts.push(normalized.replace(/^https:/, 'http:'));
+  } else attempts.push(normalized);
 
-  try {
-    const res = await safeFetchText(normalized, {
-      timeoutMs: options?.timeoutMs ?? 8000,
-      maxBytes: 1_200_000,
-      signal: options?.signal,
-      blockPrivateIps: true
-    });
-
-    const headerMap: Record<string, string> = {};
-    res.headers.forEach((value, key) => {
-      headerMap[key.toLowerCase()] = value;
-    });
-
-    return analyzeHtmlForAudit({
-      url: normalized,
-      finalUrl: res.url,
-      httpStatus: res.status,
-      responseTimeMs: res.durationMs,
-      headers: headerMap,
-      html: res.text,
-      businessCategory: options?.businessCategory
-    });
-  } catch (error) {
-    // If HTTPS failed on an implicitly upgraded URL, try plain HTTP once to detect HTTPS-missing sites
-    if (!/^https?:\/\//i.test(rawUrl.trim()) && normalized.startsWith('https://')) {
-      const httpUrl = normalized.replace(/^https:\/\//i, 'http://');
-      try {
-        const httpRes = await safeFetchText(httpUrl, {
-          timeoutMs: options?.timeoutMs ?? 7000,
-          maxBytes: 1_200_000,
-          signal: options?.signal,
-          blockPrivateIps: true
-        });
-        const headerMap: Record<string, string> = {};
-        httpRes.headers.forEach((value, key) => {
-          headerMap[key.toLowerCase()] = value;
-        });
-        return analyzeHtmlForAudit({
-          url: httpUrl,
-          finalUrl: httpRes.url,
-          httpStatus: httpRes.status,
-          responseTimeMs: httpRes.durationMs,
-          headers: headerMap,
-          html: httpRes.text,
-          businessCategory: options?.businessCategory
-        });
-      } catch {
-        // Fall through to unreachable report
-      }
+  for (const [index, url] of attempts.entries()) {
+    options?.signal?.throwIfAborted();
+    try {
+      const res = await safeFetchText(url, {
+        timeoutMs: options?.timeoutMs ?? 12000, maxBytes: 2_500_000,
+        signal: options?.signal, blockPrivateIps: true,
+        headers: { Accept: 'text/html,application/xhtml+xml;q=0.9' }
+      });
+      if (index === 0 && [502,503,504].includes(res.status) && attempts[1] === url && !res.headers.get('retry-after')) continue;
+      const headers: Record<string, string> = {};
+      res.headers.forEach((value, name) => { headers[name] = value; });
+      return analyzeHtmlForAudit({
+        url: normalized, finalUrl: res.url, httpStatus: res.status,
+        responseTimeMs: res.durationMs, headers,
+        html: res.text, truncated: res.truncated, businessCategory: options?.businessCategory
+      });
+    } catch (error) {
+      options?.signal?.throwIfAborted();
+      const message = error instanceof Error ? error.message : '';
+      if (/blocked|private|unsafe|redirect|unsupported|invalid/i.test(message)) break;
+      if (index === 0 && attempts[1] === url && !(error instanceof TypeError) && !/timeout|aborted/i.test(message)) break;
     }
-
-    const message = error instanceof Error ? error.message : 'Connection failed';
-    return makeUnreachableAudit(normalized, message);
   }
+  return makeUnreachableAudit(normalized, 'Could not verify this website from the scanner. No website score.');
 }
 
 function makeUnreachableAudit(url: string, error: string): WebsiteAudit {
@@ -632,15 +622,7 @@ function makeUnreachableAudit(url: string, error: string): WebsiteAudit {
     hasLiveChat: false,
     hasAnalytics: false,
     hasEcommerce: false,
-    issues: [
-      {
-        code: 'site_unreachable',
-        category: 'availability',
-        severity: 'high',
-        label: 'Website unreachable or SSL broken',
-        detail: `Could not load website (${error}) — business may have an expired domain, broken SSL, or downed host.`
-      }
-    ],
+    issues: [],
     contacts: {
       website: url,
       socialLinks: []

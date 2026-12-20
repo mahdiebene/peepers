@@ -96,6 +96,7 @@ export interface WebsiteAudit {
 }
 
 export interface RawCandidate {
+  indexedTitle?: string;
   sourceId: string;
   sourceName: string;
   customerType: CustomerType;
@@ -299,12 +300,13 @@ export type ScanEvent =
       isNew: boolean;
       lead: Pick<CustomerLead, 'id' | 'title' | 'score' | 'tier' | 'customerType' | 'sourceName' | 'summary'>;
     }
-  | { type: 'lead_rejected'; sourceId: string; title: string; reason: string }
+  | { type: 'lead_rejected'; reviewUrl?: string; indexedTitle?: string; sourceId: string; title: string; reason: string }
   | { type: 'source_done'; metrics: SourceRunMetrics }
   | { type: 'scan_done'; summary: ScanRunSummary }
   | { type: 'scan_error'; message: string };
 
 export interface LeadSourceContext {
+  reserveExa?: () => Promise<boolean>;
   config: PeepersConfig;
   logger: (message: string) => void;
   signal?: AbortSignal;

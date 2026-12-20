@@ -1,3 +1,4 @@
+import { isVerifiedPage, reviewEvidence, staleGeneratedPitch } from '../core/evidence.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   ContactInfo,
@@ -50,7 +51,7 @@ interface LeadRow {
 }
 
 function rowToLead(row: LeadRow): CustomerLead {
-  return {
+  return reviewEvidence({
     id: row.id,
     fingerprint: row.fingerprint,
     sourceId: row.source_id,
@@ -78,7 +79,7 @@ function rowToLead(row: LeadRow): CustomerLead {
     publishedAt: row.published_at,
     discoveredAt: row.discovered_at,
     updatedAt: row.updated_at
-  };
+  });
 }
 
 function safeTimestamp(value: string | undefined, fallback: string): string {
@@ -228,7 +229,9 @@ export class SupabaseLeadStore implements LeadStore {
     }
 
     const existing = rowToLead(existingRow as LeadRow);
-    const applyPitch = lead.aiEnhanced && originalPitch === existing.pitchDraft;
+    const storedPitch = existingRow.pitch_draft;
+    const applyPitch = staleGeneratedPitch(existingRow.audit, storedPitch) ||
+      (lead.aiEnhanced && originalPitch === storedPitch);
     const query = this.client
       .from('leads')
       .update({
@@ -249,7 +252,7 @@ export class SupabaseLeadStore implements LeadStore {
         audit: lead.audit ?? null,
         ...(applyPitch ? {
           pitch_draft: lead.pitchDraft,
-          ai_enhanced: true,
+          ai_enhanced: Boolean(lead.aiEnhanced),
           ai_reason: lead.aiReason ?? null
         } : {}),
         updated_at: now
@@ -258,7 +261,7 @@ export class SupabaseLeadStore implements LeadStore {
       .eq('id', existing.id);
 
     // A CRM edit can land while an AI provider is preparing a suggestion.
-    if (applyPitch) query.eq('pitch_draft', originalPitch);
+    if (applyPitch) query.eq('pitch_draft', storedPitch);
     const { data, error: updateError } = await query.select('*').maybeSingle();
     if (updateError) {
       throw new Error(`Failed to update lead: ${updateError.message}`);
@@ -355,16 +358,16 @@ export class SupabaseLeadStore implements LeadStore {
     const limit = filters.limit ?? 200;
     const offset = filters.offset ?? 0;
     const results: CustomerLead[] = [];
-    let start = term ? 0 : offset;
-    let skipped = 0;
-
-    while (results.length < limit) {
-      const size = term ? 500 : Math.min(500, limit - results.length);
+    const unverified: CustomerLead[] = [];
+    let start = 0;
+    const end = offset + limit;
+    while (results.length < end) {
+      const size = Math.min(250, Math.max(50, end - results.length));
       let query = this.client.from('leads').select('*').eq('user_id', this.userId);
       if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
       if (filters.statuses?.length) query = query.in('status', filters.statuses);
       if (filters.areaRun) query = query.eq('contacts->area->>runId', filters.areaRun);
-      if (filters.tier && filters.tier !== 'all') query = query.eq('tier', filters.tier);
+      if (filters.tier && filters.tier !== 'all' && filters.tier !== 'cold') query = query.eq('tier', filters.tier);
       if (filters.customerType && filters.customerType !== 'all') {
         query = query.eq('customer_type', filters.customerType);
       }
@@ -381,17 +384,19 @@ export class SupabaseLeadStore implements LeadStore {
       for (const row of data as LeadRow[]) {
         const lead = rowToLead(row);
         if (term && !matchesLeadSearch(lead, term)) continue;
-        if (term && skipped < offset) {
-          skipped++;
+        if (filters.tier && filters.tier !== 'all' && filters.tier !== lead.tier) continue;
+        if (filters.minScore !== undefined && lead.score < filters.minScore) continue;
+        if (filters.sort !== 'newest' && lead.audit?.reachable === false) {
+          if (unverified.length < end) unverified.push(lead);
           continue;
         }
         results.push(lead);
-        if (results.length === limit) break;
+        if (results.length === end) break;
       }
       if (data.length < size) break;
       start += data.length;
     }
-    return results;
+    return results.concat(unverified).slice(offset, end);
   }
 
   async getStats(): Promise<LeadStats> {
@@ -400,14 +405,14 @@ export class SupabaseLeadStore implements LeadStore {
     while (true) {
       const { data, error } = await this.client
         .from('leads')
-        .select('tier,status,customer_type,source_id')
+        .select('tier,status,customer_type,source_id,audit')
         .eq('user_id', this.userId)
         .order('id')
         .range(rows.length, rows.length + size - 1);
       if (error) throw new Error(`Failed to load statistics: ${error.message}`);
       for (const row of data) {
         rows.push({
-          tier: row.tier as LeadTier,
+          tier: row.audit && !isVerifiedPage(row.audit) ? 'cold' : row.tier as LeadTier,
           status: row.status as LeadStatus,
           sourceId: row.source_id as string,
           customerType: row.customer_type as CustomerType
